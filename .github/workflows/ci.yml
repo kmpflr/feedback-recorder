@@ -2,6 +2,7 @@ name: Build, tests and publication checks
 
 on:
   push:
+    branches: [main]      # a branch is covered by its pull request; both would run it twice
   pull_request:
 
 permissions:
