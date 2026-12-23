@@ -59,7 +59,7 @@ public struct InputConfiguration: Sendable, Equatable {
         return .restart(note: nil)
     }
 
-    private func isSameDevice(as other: InputConfiguration) -> Bool {
+    fileprivate func isSameDevice(as other: InputConfiguration) -> Bool {
         if let uid = deviceUID, let otherUID = other.deviceUID { return uid == otherUID }
         return deviceUID == other.deviceUID && deviceName == other.deviceName
     }
@@ -97,6 +97,14 @@ public struct InputConfigurationTracker: Sendable {
         if desiredNow != desired { return change(from: desired, to: desiredNow) }
         if runningNow != running { return change(from: running, to: runningNow) }
         return .ignore
+    }
+
+    /// What to tell the reader when the capture has ended up on another device than `earlier`.
+    /// `decide` cannot say for a chosen microphone that is unplugged: the one asked for is gone,
+    /// and which one took its place is only known after the restart.
+    public func deviceChange(since earlier: InputConfigurationTracker) -> String? {
+        guard let before = earlier.running, let after = running, !before.isSameDevice(as: after) else { return nil }
+        return "input changed to \(after.deviceName)"
     }
 
     private func change(from: InputConfiguration?, to: InputConfiguration?) -> InputConfiguration.Decision {

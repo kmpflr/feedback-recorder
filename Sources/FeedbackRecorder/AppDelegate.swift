@@ -238,7 +238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let micChannel: Channel = mode == .call ? .me : .room
         var sources: [Channel: any AudioSource] = [
-            micChannel: MicCapture(channel: micChannel, deviceUID: Settings.inputDeviceUID) { [weak self] note in
+            micChannel: MicCapture(channel: micChannel, deviceUID: Settings.inputDeviceUID,
+                                   onDeviceChange: { [weak self] in Task { await self?.controller.inputChanged() } }) { [weak self] note in
                 Task { await self?.controller.addNote(note) }
             },
         ]

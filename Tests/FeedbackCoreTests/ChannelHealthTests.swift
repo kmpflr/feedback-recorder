@@ -4,6 +4,7 @@ import Foundation
 
 private let room: Double = -60          // a quiet room's floor
 private let speech: Double = -20
+private let dead = AudioLevel.floor     // a microphone delivering digital silence
 
 private func health(channels: [Channel] = [.me, .them], period: TimeInterval? = 180) -> ChannelHealth {
     ChannelHealth(channels: channels, asymmetryPeriod: period)
@@ -179,17 +180,17 @@ private func cleared(_ changes: [HealthChange], _ issue: HealthIssue, on channel
     #expect(h.snapshot.isHealthy)
 }
 
-@Test func aHeardSideThatFallsSilentWhileTheOtherTalksIsFlagged() {
+@Test func aMicrophoneThatGoesDeadWhileTheOtherSideTalksIsFlagged() {
     var h = health()
     say(&h, .me, from: 0, to: 10)
     say(&h, .them, from: 10, to: 20)
-    let changes = both(&h, me: room, them: speech, seconds: 171, from: 20)
+    let changes = both(&h, me: dead, them: speech, seconds: 171, from: 20)
     let hits = raised(changes, .silentWhileOtherTalks, on: .me)
     #expect(hits.count == 1)
-    #expect(hits.first?.text == "Me: no speech for 3 min while Them talked")
+    #expect(hits.first?.text == "Me: nothing from the microphone for 3 min while Them talked")
     #expect(h.snapshot.issues[.me] == [.silentWhileOtherTalks])
     #expect(!h.snapshot.isHealthy)
-    #expect(h.snapshot.problems == ["Me: no speech for 3 min while Them talked"])
+    #expect(h.snapshot.problems == ["Me: nothing from the microphone for 3 min while Them talked"])
 }
 
 @Test func bothSidesQuietIsNotOneSided() {
@@ -228,12 +229,12 @@ private func cleared(_ changes: [HealthChange], _ issue: HealthIssue, on channel
     var h = health()
     say(&h, .me, from: 0, to: 10)
     say(&h, .them, from: 10, to: 20)
-    both(&h, me: room, them: speech, seconds: 171, from: 20)
+    both(&h, me: dead, them: speech, seconds: 171, from: 20)
     #expect(h.snapshot.issues[.me] == [.silentWhileOtherTalks])
     let changes = say(&h, .me, from: 190, to: 192)
     let hits = cleared(changes, .silentWhileOtherTalks, on: .me)
     #expect(hits.count == 1)
-    #expect(hits.first?.text == "Me: speech resumed")
+    #expect(hits.first?.text == "Me: microphone heard again")
     #expect(h.snapshot.isHealthy)
 }
 
@@ -243,10 +244,11 @@ private func cleared(_ changes: [HealthChange], _ issue: HealthIssue, on channel
     var h = health()
     say(&h, .me, from: 0, to: 10)
     say(&h, .them, from: 10, to: 20)
-    both(&h, me: room, them: speech, seconds: 171, from: 20)
+    _ = h.deviceChanged(on: .me, at: 20)                                   // a new, live microphone
+    both(&h, me: room, them: speech, seconds: 181, from: 20)
     #expect(h.snapshot.issues[.me] == [.silentWhileOtherTalks])
-    #expect(feed(&h, .me, level: speech, seconds: 0.1, from: 191).isEmpty)
-    let changes = talk(&h, .me, peak: speech, floor: room, seconds: 8, from: 191.1)
+    #expect(feed(&h, .me, level: speech, seconds: 0.1, from: 201).isEmpty)
+    let changes = talk(&h, .me, peak: speech, floor: room, seconds: 8, from: 201.1)
     #expect(cleared(changes, .silentWhileOtherTalks, on: .me).count == 1)
 }
 
@@ -254,7 +256,7 @@ private func cleared(_ changes: [HealthChange], _ issue: HealthIssue, on channel
     var h = health()
     say(&h, .me, from: 0, to: 10)
     say(&h, .them, from: 10, to: 20)
-    let changes = both(&h, me: room, them: speech, seconds: 600, from: 20)
+    let changes = both(&h, me: dead, them: speech, seconds: 600, from: 20)
     #expect(raised(changes, .silentWhileOtherTalks, on: .me).count == 1)
 }
 
@@ -277,6 +279,107 @@ private func cleared(_ changes: [HealthChange], _ issue: HealthIssue, on channel
     var changes: [HealthChange] = []
     for block in 1..<16 { changes += say(&h, .them, from: Double(block) * 20, to: Double(block) * 20 + 19) }
     #expect(raised(changes, .silentWhileOtherTalks, on: .me).isEmpty)
+}
+
+/// Listening is not a fault. A working microphone in a quiet room still hears the room; on 16 real
+/// calls none went below about -88 dBFS, while a dead or muted one delivers digital silence.
+@Test func listeningQuietlyIsNotFlagged() {
+    var h = health()
+    say(&h, .me, from: 0, to: 10)
+    say(&h, .them, from: 10, to: 20)
+    let changes = both(&h, me: -84, them: speech, seconds: 900, from: 20)
+    #expect(changes.isEmpty)
+    #expect(h.snapshot.isHealthy)
+}
+
+/// Unmuting is enough to clear it: the microphone works, whether or not anyone speaks.
+@Test func aDeadMicrophoneThatHearsTheRoomAgainClears() {
+    var h = health()
+    say(&h, .me, from: 0, to: 10)
+    say(&h, .them, from: 10, to: 20)
+    both(&h, me: dead, them: speech, seconds: 171, from: 20)
+    let changes = feed(&h, .me, level: room, seconds: 1, from: 191)
+    #expect(cleared(changes, .silentWhileOtherTalks, on: .me).map(\.text) == ["Me: microphone heard again"])
+    #expect(both(&h, me: room, them: speech, seconds: 600, from: 192).isEmpty)
+}
+
+/// The microphone may work for a while after the last thing said into it and only then die.
+@Test func aMicrophoneThatDiesWhileListeningIsFlagged() {
+    var h = health()
+    say(&h, .me, from: 0, to: 10)
+    say(&h, .them, from: 10, to: 20)
+    #expect(both(&h, me: room, them: speech, seconds: 300, from: 20).isEmpty)
+    let changes = both(&h, me: dead, them: speech, seconds: 200, from: 320)
+    #expect(raised(changes, .silentWhileOtherTalks, on: .me).count == 1)
+}
+
+/// A new microphone that hears the room may still be the wrong one, so it has to carry speech once.
+@Test func aNewMicrophoneNobodyHasBeenHeardOnIsFlagged() {
+    var h = health()
+    say(&h, .me, from: 0, to: 10)
+    say(&h, .them, from: 10, to: 20)
+    _ = h.deviceChanged(on: .me, at: 20)
+    let changes = both(&h, me: room, them: speech, seconds: 400, from: 20)
+    #expect(raised(changes, .silentWhileOtherTalks, on: .me).map(\.text)
+        == ["Me: nobody heard on the new microphone for 3 min while Them talked"])
+    #expect(cleared(changes, .silentWhileOtherTalks, on: .me).isEmpty)
+    say(&h, .me, from: 420, to: 422)
+    #expect(h.snapshot.isHealthy)
+    #expect(both(&h, me: room, them: speech, seconds: 400, from: 422).isEmpty)
+}
+
+/// What was said just before the switch is only transcribed after it.
+@Test func aLateLineFromTheOldMicrophoneDoesNotVouchForTheNewOne() {
+    var h = health()
+    say(&h, .me, from: 0, to: 10)
+    _ = h.deviceChanged(on: .me, at: 20)
+    say(&h, .me, from: 17, to: 20)
+    let changes = both(&h, me: room, them: speech, seconds: 400, from: 20)
+    #expect(raised(changes, .silentWhileOtherTalks, on: .me).count == 1)
+}
+
+/// The new microphone has done nothing wrong yet, however long its owner has been listening.
+@Test func switchingMicrophonesWhileListeningStartsTheWaitAgain() {
+    var h = health()
+    say(&h, .me, from: 0, to: 10)
+    #expect(both(&h, me: room, them: speech, seconds: 300, from: 10).isEmpty)
+    #expect(h.deviceChanged(on: .me, at: 310).isEmpty)
+    #expect(both(&h, me: room, them: speech, seconds: 170, from: 310).isEmpty)
+    #expect(raised(both(&h, me: room, them: speech, seconds: 30, from: 480), .silentWhileOtherTalks, on: .me).count == 1)
+}
+
+/// The same, before anyone has been heard at all.
+@Test func aMicrophoneNobodyHasSpokenIntoYetAlsoStartsAgainAfterASwitch() {
+    var h = health()
+    both(&h, me: dead, them: speech, seconds: 200, from: 0)
+    #expect(h.snapshot.issues[.me] == [.oneSidedRecording])
+    #expect(cleared(h.deviceChanged(on: .me, at: 200), .oneSidedRecording, on: .me).count == 1)
+    #expect(both(&h, me: room, them: speech, seconds: 170, from: 200).isEmpty)
+    #expect(raised(both(&h, me: room, them: speech, seconds: 30, from: 370), .oneSidedRecording, on: .me).count == 1)
+}
+
+/// The usual reason to switch is that the old microphone was dead.
+@Test func switchingAwayFromADeadMicrophoneWithdrawsItsWarning() {
+    var h = health()
+    say(&h, .me, from: 0, to: 10)
+    both(&h, me: dead, them: speech, seconds: 200, from: 10)
+    #expect(h.snapshot.issues[.me] == [.silentWhileOtherTalks])
+    #expect(cleared(h.deviceChanged(on: .me, at: 210), .silentWhileOtherTalks, on: .me).count == 1)
+}
+
+/// System audio carries nothing between sounds, so its silence cannot tell quiet from broken.
+@Test func theFarSideGoingQuietIsStillFlagged() {
+    var h = health()
+    say(&h, .me, from: 0, to: 10)
+    say(&h, .them, from: 10, to: 20)
+    let changes = both(&h, me: speech, them: -84, seconds: 185, from: 20)
+    #expect(raised(changes, .silentWhileOtherTalks, on: .them).map(\.text) == ["Them: no speech for 3 min while Me talked"])
+}
+
+@Test func aMicrophoneNeverHeardIsDescribedAsTheMicrophone() {
+    var h = health()
+    let changes = both(&h, me: room, them: speech, seconds: 200, from: 0)
+    #expect(raised(changes, .oneSidedRecording, on: .me).map(\.text) == ["Me: nobody heard on the microphone yet"])
 }
 
 @Test func roomModeNeverRaisesOneSidedSilence() {
@@ -408,7 +511,7 @@ private func cleared(_ changes: [HealthChange], _ issue: HealthIssue, on channel
     // room as fifteen seconds of speech while the old floor climbs to meet it.
     var h = health()
     feed(&h, .me, level: -60, seconds: 2, from: 0)
-    h.resetFloor(channel: .me)
+    _ = h.deviceChanged(on: .me, at: 2)
     let changes = feed(&h, .me, level: -45, seconds: 30, from: 2)
     #expect(h.meterFraction(channel: .me, levelDBFS: -45) == 0)
     #expect(!h.snapshot.heard.contains(.me))

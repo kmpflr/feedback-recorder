@@ -103,6 +103,16 @@ private let builtIn = InputConfiguration(deviceUID: "builtin-uid", deviceName: "
     #expect(tracker.decide(running: nil, desired: nil) == .restart(note: nil))
 }
 
+@Test func aChosenMicrophoneThatIsUnpluggedNamesTheOneThatTookOver() {
+    var before = InputConfigurationTracker()
+    before.started(running: jabra, desired: jabra)
+    #expect(before.decide(running: builtIn, desired: nil) == .restart(note: nil))
+    var after = before
+    after.started(running: builtIn, desired: nil)
+    #expect(after.deviceChange(since: before) == "input changed to MacBook Pro Microphone")
+    #expect(after.deviceChange(since: after) == nil)
+}
+
 @Test func theFirstNotificationBeforeAnyRestartIsTakenAtItsWord() {
     let tracker = InputConfigurationTracker()
     #expect(tracker.decide(running: jabra, desired: jabra) == .restart(note: "input changed to Jabra Link 380"))

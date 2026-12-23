@@ -279,8 +279,7 @@ public actor SessionController {
             await addNote("could not switch input to \(name): \(error.localizedDescription)")
             return false
         }
-        health.resetFloor(channel: channel)
-        meterPeak[channel] = nil
+        await inputChanged()
         // The tap's format follows the new hardware, and a converter built for the old rate would
         // resample every buffer from a rate the audio no longer has. `handle` rebuilds it when the
         // format changes, but flushing here keeps the tail of the old device's audio in the file.
@@ -292,12 +291,20 @@ public actor SessionController {
             }
             converters[channel] = nil
         }
-        // A rate mislabel is judged per device: the new one gets its own verdict, and a channel
-        // already reported for drift is measured again rather than staying condemned.
-        rateMonitor.forget(channel: channel)
-        await report(health.set(.wrongRate, on: channel, false), at: elapsed(), noting: false)
         await addNote("input changed to \(name)")
         return true
+    }
+
+    /// The microphone channel is recorded from another device from now on: one chosen here, or one
+    /// macOS moved to when a headset was unplugged. The old one's levels and faults say nothing
+    /// about it. A rate mislabel is judged per device too, so a channel already reported for drift is
+    /// measured again rather than staying condemned.
+    public func inputChanged() async {
+        guard case .recording = state, let channel = activeChannels.first(where: { $0 != .them }) else { return }
+        meterPeak[channel] = nil
+        rateMonitor.forget(channel: channel)
+        let time = elapsed()
+        await report(health.deviceChanged(on: channel, at: time) + health.set(.wrongRate, on: channel, false), at: time, noting: false)
     }
 
     public func addNote(_ text: String) async {

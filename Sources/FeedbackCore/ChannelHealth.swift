@@ -6,7 +6,8 @@ public enum HealthIssue: String, Sendable, Hashable, CaseIterable, Codable {
     case noAudio
     /// The side's recording is not keeping pace with real time (see `CaptureRateMonitor`).
     case wrongRate
-    /// The side has said nothing for a while although the other side was talking.
+    /// The side has gone quiet while the other side was talking, in a way that suggests it is not
+    /// being recorded. On the microphone, listening is not enough: see `microphoneSuspect(at:period:)`.
     case silentWhileOtherTalks
     /// The side carries speech but the transcriber has produced nothing from it.
     case noTranscript
@@ -63,6 +64,9 @@ public struct HealthSnapshot: Sendable, Equatable {
 /// cleared once, so a caller can turn the transitions into notes and notifications and the current
 /// state into an icon.
 ///
+/// On the microphone, silence alone is not a fault, because people listen: it is raised only when the
+/// microphone has stopped hearing even the room, or is a new one nobody has been heard on.
+///
 /// Silence on a previously heard side and a side that was never heard are distinct issues.
 /// Call mode warns about a missing side once the other side has carried enough conversation;
 /// room mode deliberately uses only the microphone.
@@ -113,6 +117,11 @@ public struct ChannelHealth: Sendable {
     private var transcribedSeconds: [Channel: TimeInterval] = [:]
     private var lastSpeech: [Channel: TimeInterval] = [:]
     private var otherTranscribedAtLastSpeech: [Channel: TimeInterval] = [:]
+    /// When the microphone last picked up anything at all, even just the room.
+    private var lastMicSound: TimeInterval = 0
+    /// When the session moved to another microphone and how much the far side had said by then, until
+    /// someone is heard on it.
+    private var micSwitch: (time: TimeInterval, otherTranscribed: TimeInterval)?
     /// The sides heard so far. Cheaper to compare than a whole snapshot when a caller wants to
     /// know whether the icon has anything new to show.
     public private(set) var heard: Set<Channel> = []
@@ -156,6 +165,10 @@ public struct ChannelHealth: Sendable {
         let floorNow = floor[channel].map { min($0 + floorRiseDBPerSecond * audioSeconds, levelDBFS) } ?? levelDBFS
         floor[channel] = floorNow
         let aboveFloor = levelDBFS > floorNow + speechMarginDB
+        if channel == .me, levelDBFS > Self.digitalSilenceDBFS {
+            lastMicSound = time
+            if micSwitch == nil { changes += update(.silentWhileOtherTalks, on: .me, false) }
+        }
         if aboveFloor {
             gatedSinceSegment[channel, default: 0] += audioSeconds
             extendGatedRun(on: channel, at: time, audioSeconds: audioSeconds)
@@ -177,15 +190,19 @@ public struct ChannelHealth: Sendable {
         return changes
     }
 
-    /// Forgets a side's noise floor, so the next buffer sets it afresh. For a device change: the
-    /// new microphone's room is not speech on the old one's floor, and its first buffers would
-    /// otherwise read as a filled meter or as arming audio.
-    public mutating func resetFloor(channel: Channel) {
+    /// The side is recorded from another device since `time`. Its noise floor is forgotten, so the
+    /// next buffer sets it afresh: the new microphone's room is not speech on the old one's floor, and
+    /// its first buffers would otherwise read as a filled meter or as arming audio. Whatever was
+    /// wrong with the old microphone's silence is withdrawn, and the new one is given its own period.
+    public mutating func deviceChanged(on channel: Channel, at time: TimeInterval) -> [HealthChange] {
         floor[channel] = nil
+        if channel == .me { micSwitch = (time, transcribedSeconds[.them, default: 0]) }
         // The stretches measured against the old floor say nothing about the new device, and
         // keeping them would let audio from before the change arm the side after it.
         gatedRuns[channel] = []
         runIsOpen[channel] = false
+        guard channel == .me else { return [] }
+        return update(.silentWhileOtherTalks, on: channel, false) + update(.oneSidedRecording, on: channel, false)
     }
 
     /// A transcript segment for `channel`, spanning `start`…`end` in session seconds.
@@ -193,7 +210,8 @@ public struct ChannelHealth: Sendable {
         var changes = markHeard(channel)
         transcribedSeconds[channel, default: 0] += max(0, end - start)
         gatedSinceSegment[channel] = 0
-        changes += noteSpeech(on: channel, at: max(end, lastSpeech[channel] ?? 0))
+        // A line can arrive seconds after it was said, and so from the microphone before this one.
+        changes += noteSpeech(on: channel, at: max(end, lastSpeech[channel] ?? 0), onThisDevice: start >= (micSwitch?.time ?? 0))
         changes += update(.noTranscript, on: channel, false)
         changes += evaluateAsymmetry(at: end)
         return changes
@@ -261,10 +279,22 @@ public struct ChannelHealth: Sendable {
 
     /// The side spoke at `time`: it is no longer the silent one, and the other side's talking is
     /// counted afresh from here.
-    private mutating func noteSpeech(on channel: Channel, at time: TimeInterval) -> [HealthChange] {
+    private mutating func noteSpeech(on channel: Channel, at time: TimeInterval, onThisDevice: Bool = true) -> [HealthChange] {
         lastSpeech[channel] = time
+        if channel == .me, onThisDevice { micSwitch = nil }
         if let other = other(of: channel) { otherTranscribedAtLastSpeech[channel] = transcribedSeconds[other, default: 0] }
         return update(.silentWhileOtherTalks, on: channel, false)
+    }
+
+    /// Below this a microphone is delivering digital silence. A working one hears the room: across 16
+    /// real calls on a built-in microphone, a quiet room never settled below about -88 dBFS.
+    private static let digitalSilenceDBFS: Double = -95
+
+    /// Someone who is only listening looks the same as a broken microphone to the transcriber, but
+    /// not to the levels. A microphone is suspect when it has not even picked up the room for the whole
+    /// period, or when it is a new one nobody has been heard on, which may be the wrong one.
+    private func microphoneSuspect(at time: TimeInterval, period: TimeInterval) -> Bool {
+        micSwitch != nil || time - lastMicSound >= period
     }
 
     private mutating func evaluateAsymmetry(at time: TimeInterval) -> [HealthChange] {
@@ -275,7 +305,9 @@ public struct ChannelHealth: Sendable {
         // may be recording exactly what reaches it and still be recording half a conversation.
         for channel in channels where !heard.contains(channel) {
             guard let other = other(of: channel), heard.contains(other) else { continue }
-            if time >= period, transcribedSeconds[other, default: 0] >= otherSpeechSeconds {
+            let from = channel == .me ? micSwitch : nil         // a new microphone gets a period of its own
+            if time - (from?.time ?? 0) >= period,
+               transcribedSeconds[other, default: 0] - (from?.otherTranscribed ?? 0) >= otherSpeechSeconds {
                 changes += update(.oneSidedRecording, on: channel, true)
             }
         }
@@ -283,9 +315,12 @@ public struct ChannelHealth: Sendable {
             // A side that has stopped delivering is already reported as such; saying it is also
             // silent would be the same failure twice.
             guard let other = other(of: channel), issues[channel]?.contains(.noAudio) != true else { continue }
-            let quietFor = time - lastSpeech[channel, default: 0]
-            let otherTalked = transcribedSeconds[other, default: 0] - otherTranscribedAtLastSpeech[channel, default: 0]
-            if quietFor >= period, otherTalked >= otherSpeechSeconds {
+            var since = lastSpeech[channel, default: 0], otherBefore = otherTranscribedAtLastSpeech[channel, default: 0]
+            if channel == .me, let micSwitch {
+                since = max(since, micSwitch.time); otherBefore = max(otherBefore, micSwitch.otherTranscribed)
+            }
+            let quietFor = time - since, otherTalked = transcribedSeconds[other, default: 0] - otherBefore
+            if quietFor >= period, otherTalked >= otherSpeechSeconds, channel != .me || microphoneSuspect(at: time, period: period) {
                 changes += update(.silentWhileOtherTalks, on: channel, true)
             }
         }
@@ -309,10 +344,13 @@ public struct ChannelHealth: Sendable {
         case (.wrongRate, false): return "\(side) audio is back in step with real time"
         case (.silentWhileOtherTalks, true):
             let otherSide = other(of: channel)?.label ?? "the other side"
-            return "\(side): no speech for \(Self.describe(asymmetryPeriod ?? 0)) while \(otherSide) talked"
-        case (.silentWhileOtherTalks, false): return "\(side): speech resumed"
+            let what = channel != .me ? "no speech" : micSwitch == nil ? "nothing from the microphone" : "nobody heard on the new microphone"
+            return "\(side): \(what) for \(Self.describe(asymmetryPeriod ?? 0)) while \(otherSide) talked"
+        case (.silentWhileOtherTalks, false):
+            return channel == .me ? "\(side): microphone heard again" : "\(side): speech resumed"
         case (.noTranscript, true): return "\(side): \(Int(noTranscriptSeconds)) s of speech with nothing transcribed"
         case (.noTranscript, false): return "\(side): transcription resumed"
+        case (.oneSidedRecording, true) where channel == .me: return "\(side): nobody heard on the microphone yet"
         case (.oneSidedRecording, true):
             // Deliberately not naming the other side: when this fires the microphone's lines are
             // relabelled Room, and a note frozen with the old name would contradict them.

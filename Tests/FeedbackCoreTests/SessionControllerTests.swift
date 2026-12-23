@@ -568,10 +568,10 @@ private func tempRoot() throws -> URL {
     await controller.stop(reason: .user)
 
     let transcript = try String(contentsOf: folder.transcriptURL, encoding: .utf8)
-    #expect(transcript.contains("(Me: no speech for 30 s while Them talked)"))
-    #expect(transcript.components(separatedBy: "no speech for").count - 1 == 1)
+    #expect(transcript.contains("(Me: nothing from the microphone for 30 s while Them talked)"))
+    #expect(transcript.components(separatedBy: "nothing from the microphone for").count - 1 == 1)
     #expect(log.raised.contains { $0.channel == .me && $0.issue == .silentWhileOtherTalks })
-    #expect(log.last?.problems == ["Me: no speech for 30 s while Them talked"])
+    #expect(log.last?.problems == ["Me: nothing from the microphone for 30 s while Them talked"])
     // A side that went quiet is something to look at, not a failed session.
     let state = try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: folder.stateURL))
     #expect(state.stopReason == .user)
@@ -720,6 +720,28 @@ private func tempRoot() throws -> URL {
     _ = try await controller.start(config: config(root: root, mode: .room))
     #expect(await controller.switchInput(uid: nil, name: "MacBook Pro Microphone") == true)
     #expect(room.switches == [String?.none])
+    await controller.stop(reason: .user)
+}
+
+/// macOS moves the capture by itself when a headset is unplugged. Landing on a microphone that
+/// hears the room but not the user has to be caught just the same.
+@Test func aMicrophoneMacOSChangedToIsWatchedLikeAChosenOne() async throws {
+    let log = HealthLog()
+    let me = PushSource(), engine = PushEngine()
+    let clock = TestHostClock()
+    let controller = SessionController(sources: [.me: me, .them: PushSource()], engine: engine, trackWriter: FakeTracks(),
+                                       shotSource: FakeShots(), now: { Date(timeIntervalSince1970: 0) },
+                                       hostNow: { clock.now }, secondsPerHostTick: 0.001)
+    await controller.setOnHealth { changes, snapshot in log.record(changes, snapshot) }
+    _ = try await controller.start(config: config(root: tempRoot(), asymmetry: 10))
+    engine.continuation?.yield(TranscriptSegment(channel: .me, start: 0, end: 5, text: "Hello."))
+    try await Task.sleep(for: .milliseconds(100))
+    clock.advance(5_000)
+    await controller.inputChanged()
+    engine.continuation?.yield(TranscriptSegment(channel: .them, start: 5, end: 60, text: "A long answer."))
+    try await Task.sleep(for: .milliseconds(100))
+    me.continuation?.yield(chunk(.me, hostTime: 61_000, level: 0.001))      // the room
+    #expect(await waitUntil { log.raised.map(\.issue) == [.silentWhileOtherTalks] })
     await controller.stop(reason: .user)
 }
 
