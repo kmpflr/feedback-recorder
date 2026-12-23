@@ -796,7 +796,7 @@ private final class FakeBackfill: TranscriptBackfilling, @unchecked Sendable {
 
 /// Drives a session into one annotated dropout on Me and stops it, returning the transcript and
 /// what the backfill was asked for.
-private func sessionWithOneDropout(_ backfill: FakeBackfill) async throws -> (String, FakeBackfill) {
+private func sessionWithOneDropout(_ backfill: FakeBackfill, trackStartsAt offset: UInt64 = 0) async throws -> (String, FakeBackfill) {
     let root = try tempRoot()
     let me = PushSource(); let engine = PushEngine()
     let controller = SessionController(sources: [.me: me], engine: engine, trackWriter: FakeTracks(),
@@ -806,9 +806,9 @@ private func sessionWithOneDropout(_ backfill: FakeBackfill) async throws -> (St
     let folder = try await controller.start(config: config(root: root))
     engine.continuation?.yield(TranscriptSegment(channel: .me, start: 0, end: 10, text: "Before the gap."))
     try await Task.sleep(for: .milliseconds(100))
-    for i in 0..<10 { me.continuation?.yield(chunk(.me, hostTime: UInt64(i * 100), level: 0.001)) }
+    for i in 0..<10 { me.continuation?.yield(chunk(.me, hostTime: offset + UInt64(i * 100), level: 0.001)) }
     for i in 10..<630 {                                        // 62 s of talking, nothing transcribed
-        me.continuation?.yield(chunk(.me, hostTime: UInt64(i * 100), level: i % 4 == 3 ? 0.001 : 0.3))
+        me.continuation?.yield(chunk(.me, hostTime: offset + UInt64(i * 100), level: i % 4 == 3 ? 0.001 : 0.3))
     }
     try await Task.sleep(for: .milliseconds(400))
     engine.continuation?.yield(TranscriptSegment(channel: .me, start: 70, end: 75, text: "After the gap."))
@@ -829,6 +829,19 @@ private func sessionWithOneDropout(_ backfill: FakeBackfill) async throws -> (St
     #expect(gap.start == 10)              // the end of the line before it
     #expect(gap.end == 70)                // the start of the line that ended it
     #expect(transcript.contains("Me: The bit that was lost."))
+    #expect(transcript.contains("re-read by whisper, 1 line(s) recovered"))
+}
+
+/// The audio file starts with the channel's first buffer, not with the session. A gap has to be
+/// cut from the file by file position, and what comes back placed by session time.
+@Test func aTrackThatStartedLateIsReReadAtItsOwnPosition() async throws {
+    let backfill = FakeBackfill()
+    backfill.willRecover([TranscriptSegment(channel: .me, start: 30, end: 34, text: "The bit that was lost.")])
+    let (transcript, asked) = try await sessionWithOneDropout(backfill, trackStartsAt: 15_000)
+    let gap = try #require(asked.asked.first)
+    #expect(gap.end == 85)                // session time: analyzer second 70 on a track 15 s late
+    #expect(gap.trackEnd == 70)
+    #expect(transcript.contains("[00:45] Me: The bit that was lost."))
     #expect(transcript.contains("re-read by whisper, 1 line(s) recovered"))
 }
 

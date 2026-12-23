@@ -2,6 +2,7 @@ name: Build, tests and publication checks
 
 on:
   push:
+    branches: [main]      # a branch is covered by its pull request; both would run it twice
   pull_request:
 
 permissions:
@@ -17,7 +18,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Swift tests
-        run: scripts/test.sh
+        # One at a time: started together, the timing tests starve each other on a runner this small.
+        run: scripts/test.sh --no-parallel
       - name: Python tests
         run: |
           python3 -m unittest discover -s skill/tests -v
@@ -25,7 +27,16 @@ jobs:
       - name: Release build
         run: swift build -c release
       - name: Publication checks
-        run: python3 scripts/check-publication.py
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # A pull request runs on a temporary merge commit, which GitHub authors with the account's
+          # own email address. It never joins the history, so check the proposed commits instead.
+          if [ -n "$PR_HEAD" ]; then
+            git checkout --quiet --detach "$PR_HEAD"
+            git for-each-ref --format='delete %(refname)' refs/remotes/pull | git update-ref --stdin
+          fi
+          python3 scripts/check-publication.py
       - name: Scan history for credentials
         shell: bash
         run: |

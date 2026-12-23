@@ -51,11 +51,11 @@ final class WhisperBackfill: TranscriptBackfilling, @unchecked Sendable {
             defer { try? FileManager.default.removeItem(at: scratch) }
 
             let wav = scratch.appendingPathComponent("gap.wav")
-            guard try Self.extract(track, from: gap.start, to: gap.end, to: wav) else { continue }
+            guard try Self.extract(track, from: gap.trackStart, to: gap.trackEnd, to: wav) else { continue }
             let stem = scratch.appendingPathComponent("gap")
             try await run(cli: cli, model: model, wav: wav, outputStem: stem)
             let json = try Data(contentsOf: stem.appendingPathExtension("json"))
-            recovered += try WhisperTranscript.parse(json, channel: gap.channel, offsetBy: gap.start)
+            recovered += try WhisperTranscript.parse(json, channel: gap.channel, offsetBy: gap.trackStart)
         }
         return recovered
     }
