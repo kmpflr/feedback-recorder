@@ -86,6 +86,38 @@ final class RecordingsModel: ObservableObject {
             Task { await reload() }
         } catch { renameError = error.localizedDescription }
     }
+    // MARK: naming speakers
+
+    @Published var naming: SavedSession?
+    @Published var speakers: [TranscriptSpeaker] = []
+    @Published var speakerNames: [String: String] = [:]
+    @Published var suggestions: [String] = []
+    @Published var namingError: String?
+
+    func beginNaming() {
+        guard let selected else { return }
+        guard let transcript = try? String(contentsOf: selected.folder.transcriptURL, encoding: .utf8) else {
+            error = "This recording’s transcript couldn’t be read."; return
+        }
+        speakers = SpeakerNames.speakers(in: transcript)
+        guard !speakers.isEmpty else { error = "Nobody is heard in this recording’s transcript."; return }
+        speakerNames = Dictionary(uniqueKeysWithValues: speakers.map { ($0.label, $0.name ?? "") })
+        suggestions = []; namingError = nil; naming = selected
+    }
+    func suggestNames() async {
+        guard let naming else { return }
+        let start = naming.state.startedAt
+        do {
+            suggestions = try await CalendarNames.invited(from: start, to: start.addingTimeInterval(Double(naming.state.durationSeconds)))
+            namingError = nil
+        } catch { namingError = error.localizedDescription }
+    }
+    func saveSpeakerNames() {
+        guard let session = naming else { return }
+        do { try SessionLibrary.nameSpeakers(session.folder, speakerNames); naming = nil; Task { await reload() } }
+        catch { namingError = error.localizedDescription }
+    }
+
     func openSelected() {
         guard let selected else { return }
         if !NSWorkspace.shared.open(selected.folder.url) { error = "This session folder couldn’t be opened. Refresh the list and check that its disk is connected." }
@@ -187,11 +219,14 @@ struct RecordingsView: View {
                 Button("Open Folder", action: model.openSelected)
                 Button("Copy feedback command", action: model.copySelectedCommand)
                 Spacer()
+                Button("Name Speakers…", action: model.beginNaming)
+                    .disabled(model.selected?.state.state != .stopped)
                 Button("Rename…", action: model.beginRename)
             }.disabled(model.selected == nil).padding(16)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .task(id: sessionPath) { await model.reload() }
+        .sheet(item: $model.naming) { _ in NameSpeakersView(model: model) }
         .sheet(isPresented: $model.renaming) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Name this recording").font(.headline)
@@ -207,8 +242,53 @@ struct RecordingsView: View {
                 }
             }.padding(24).frame(width: 400)
         }
-        .alert("Couldn’t open recording", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+        .alert("Couldn’t open this recording", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
+    }
+}
+
+/// One row per voice with something they said, to put a name to.
+private struct NameSpeakersView: View {
+    @ObservedObject var model: RecordingsModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Name the speakers").font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(model.speakers) { speaker in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(speaker.label).fontWeight(.medium).frame(width: 64, alignment: .leading)
+                                TextField("Name", text: binding(speaker.label)).textFieldStyle(.roundedBorder)
+                                    .accessibilityLabel("Name for \(speaker.label)")
+                                if !model.suggestions.isEmpty {
+                                    Menu("Suggestions") {
+                                        ForEach(model.suggestions, id: \.self) { name in
+                                            Button(name) { model.speakerNames[speaker.label] = name }
+                                        }
+                                    }.fixedSize()
+                                }
+                            }
+                            Text("“\(speaker.quote)”").font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                }.padding(.trailing, 8).padding(.vertical, 2)
+            }.frame(maxHeight: 320)
+            Text("Names are written into the transcript next to the label, such as Dana (Them 2). Leave one blank to keep the plain label.")
+                .font(.callout).foregroundStyle(.secondary)
+            if let message = model.namingError { Text(message).foregroundStyle(.red).font(.callout) }
+            HStack {
+                Button("Suggest from Calendar") { Task { await model.suggestNames() } }
+                Spacer()
+                Button("Cancel") { model.naming = nil }.keyboardShortcut(.cancelAction)
+                Button("Save", action: model.saveSpeakerNames).keyboardShortcut(.defaultAction)
+            }
+        }.padding(24).frame(width: 520)
+    }
+
+    private func binding(_ label: String) -> Binding<String> {
+        Binding(get: { model.speakerNames[label] ?? "" }, set: { model.speakerNames[label] = $0 })
     }
 }

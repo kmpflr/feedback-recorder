@@ -143,11 +143,21 @@ public enum SessionLibrary {
         try data.write(to: labelURL(folder), options: .atomic)
     }
 
+    /// Writes speaker names into a finished session's transcript. A session still recording
+    /// rewrites its transcript as it goes, which would undo them.
+    public static func nameSpeakers(_ folder: SessionFolder, _ names: [String: String]) throws {
+        guard let data = try? Data(contentsOf: folder.stateURL) else { throw LibraryError.missingSession }
+        guard try SessionState.decoder.decode(SessionState.self, from: data).state == .stopped else { throw LibraryError.stillRecording }
+        let transcript = try String(contentsOf: folder.transcriptURL, encoding: .utf8)
+        try Data(SpeakerNames.applying(names, to: transcript).utf8).write(to: folder.transcriptURL, options: .atomic)
+    }
+
     public enum LibraryError: LocalizedError {
-        case invalidName, missingSession
+        case invalidName, missingSession, stillRecording
         public var errorDescription: String? {
             switch self {
             case .invalidName: "Use a session name between 1 and 120 characters on one line."
+            case .stillRecording: "Stop this recording before naming its speakers."
             case .missingSession: "This session is no longer available. Refresh the recordings list."
             }
         }

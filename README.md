@@ -103,6 +103,8 @@ Turn on **Settings → Recording → Tell speakers apart** to label each voice a
 
 A number means "the same voice", not a verified identity, and can be wrong when voices are alike or people talk over each other. A 22-minute call took a little over a minute to transcribe and label in testing. If detection fails, the transcript keeps its plain labels and a note says why.
 
+**Recent recordings… → Name Speakers…** puts names to the labels of a finished recording: `Them 2:` becomes `Dana (Them 2):` throughout the transcript. It shows something each voice said, to recognise them by. **Suggest from Calendar** offers the guests of the event you recorded, and asks for calendar access the first time. Naming works without speaker detection too, for a side that is one person.
+
 To try it on audio you already have, pass one file for a room or two for the sides of a call:
 
 ```sh
