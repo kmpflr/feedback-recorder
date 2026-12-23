@@ -26,7 +26,8 @@ codesign --verify --verbose=2 "$APP"
 # Ask the running app to finish its session before replacing any installed/built bundle.
 # This also handles a custom sessionRoot and an in-progress startup. Never force-kill it.
 if pgrep -x FeedbackRecorder >/dev/null; then
-  osascript <<'APPLESCRIPT'
+  # No answer in time is not a failure yet: finishing a long session takes longer than this.
+  osascript <<'APPLESCRIPT' || true
 with timeout of 20 seconds
   tell application id "local.feedback-recorder" to quit
 end timeout

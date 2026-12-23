@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Install the portable feedback or meeting notes skill for either coding agent.
 set -euo pipefail
+caller="$PWD"
 cd "$(dirname "$0")/.."
 
 agent="${1:-}"
@@ -18,7 +19,8 @@ while (( $# )); do
   case "$1" in
     --dest)
       if [[ "$agent" == "both" ]]; then echo 'Use --dest <skill-folder> with one agent only.' >&2; exit 2; fi
-      custom_destination="$2" ;;
+      custom_destination="$2"
+      [[ "$2" == /* ]] || custom_destination="$caller/$2" ;;
     --skill) skill="$2" ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
@@ -33,6 +35,10 @@ esac
 install_for() {
   local target="$1" destination="$2"
   [[ -n "$custom_destination" ]] && destination="$custom_destination"
+  if [[ "$destination" -ef "${files[1]:h}" ]]; then
+    echo "$skill for $target is linked to this checkout: $destination"
+    return
+  fi
   mkdir -p "$destination"
   # An installed skill may have been edited since. Keep that version beside the new one.
   if [[ -f "$destination/SKILL.md" ]] && ! cmp -s "$files[1]" "$destination/SKILL.md"; then

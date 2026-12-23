@@ -29,6 +29,7 @@ class BuildSafetyTests(unittest.TestCase):
                 'swift': 'exit 0',
                 'codesign': 'exit 0',
                 'pgrep': 'test -f running',
+                'sleep': 'exit 0',
                 'osascript': "test -f FeedbackRecorder.app/original || exit 9\ncat >/dev/null\n" +
                              ('exit 1' if quit_fails else 'rm running'),
             }
@@ -45,6 +46,7 @@ class BuildSafetyTests(unittest.TestCase):
     def test_failed_quit_preserves_existing_bundle(self):
         result, original, replacement = self.run_build(quit_fails=True)
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn('still finishing', result.stderr)
         self.assertTrue(original)
         self.assertFalse(replacement)
 

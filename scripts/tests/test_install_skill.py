@@ -1,3 +1,4 @@
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -45,6 +46,24 @@ class InstallSkillTests(unittest.TestCase):
             self.install("codex", "--dest", str(destination))
             self.assertEqual([p.read_text() for p in destination.glob("*replaced*")], ["my own steps"])
             self.assertEqual((destination / "SKILL.md").read_bytes(), (ROOT / "skill/SKILL.md").read_bytes())
+
+    def test_a_folder_linked_to_the_checkout_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            for skill, source in (("feedback", "skill"), ("meeting-notes", "skill-meeting-notes")):
+                before = sorted((ROOT / source).iterdir())
+                (pathlib.Path(scratch) / ".agents/skills").mkdir(parents=True, exist_ok=True)
+                (pathlib.Path(scratch) / ".agents/skills" / skill).symlink_to(ROOT / source)
+                result = subprocess.run([str(ROOT / "scripts/install-skill.sh"), "both", "--skill", skill],
+                                        env=dict(os.environ, HOME=scratch), capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((pathlib.Path(scratch) / ".claude/skills" / skill / "SKILL.md").exists())
+                self.assertEqual(sorted((ROOT / source).iterdir()), before)
+
+    def test_a_relative_destination_is_the_callers(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            subprocess.run([str(ROOT / "scripts/install-skill.sh"), "codex", "--dest", "mine/feedback"],
+                           cwd=scratch, check=True, capture_output=True)
+            self.assertTrue((pathlib.Path(scratch) / "mine/feedback/SKILL.md").exists())
 
     def test_bad_options_change_nothing(self):
         with tempfile.TemporaryDirectory() as scratch:
