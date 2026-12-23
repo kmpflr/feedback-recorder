@@ -50,7 +50,7 @@ final class HotkeyController {
         if modifiers & UInt32(optionKey) != 0 { s += "⌥" }
         if modifiers & UInt32(shiftKey) != 0 { s += "⇧" }
         if modifiers & UInt32(cmdKey) != 0 { s += "⌘" }
-        let names: [UInt32: String] = [UInt32(kVK_ANSI_R): "R", UInt32(kVK_ANSI_F): "F", UInt32(kVK_ANSI_S): "S", UInt32(kVK_Space): "Space"]
+        let names: [UInt32: String] = [UInt32(kVK_ANSI_R): "R", UInt32(kVK_ANSI_F): "F", UInt32(kVK_ANSI_M): "M", UInt32(kVK_ANSI_S): "S", UInt32(kVK_Space): "Space"]
         return s + (displayKey ?? names[keyCode] ?? "Key \(keyCode)")
     }
 }

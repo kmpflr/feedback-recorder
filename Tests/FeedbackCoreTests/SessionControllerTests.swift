@@ -982,6 +982,24 @@ private func sessionWithTwoDropouts(_ backfill: FakeBackfill, recoveryTimeout: D
     #expect(!transcript.contains("Me: ."))
 }
 
+@Test func markingAMomentPutsAStarInTheTranscript() async throws {
+    let root = try tempRoot()
+    let clock = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+    let controller = SessionController(sources: [.me: FakeSource([])], engine: PushEngine(), trackWriter: FakeTracks(),
+                                       shotSource: FakeShots(), now: { Date(timeIntervalSince1970: 0) },
+                                       hostNow: { clock.withLock { $0 } }, secondsPerHostTick: 0.001)
+    #expect(await controller.mark() == nil)             // nothing is being recorded yet
+    let folder = try await controller.start(config: config(root: root))
+    clock.withLock { $0 = 75_000 }
+    #expect(await controller.mark() == 75)
+    let stopping = OSAllocatedUnfairLock<Int>(initialState: 0)
+    await controller.setOnStopping { stopping.withLock { $0 += 1 } }
+    await controller.stop(reason: .user)
+    #expect(stopping.withLock { $0 } == 1)              // the shortcut is given back here
+    #expect(await controller.mark() == nil)
+    #expect(try String(contentsOf: folder.transcriptURL, encoding: .utf8).contains("[01:15] ★ marked\n"))
+}
+
 @Test func aSessionWithNoDropoutsNeverAsksForARecovery() async throws {
     let root = try tempRoot()
     let backfill = FakeBackfill()

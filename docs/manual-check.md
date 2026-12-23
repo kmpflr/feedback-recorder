@@ -25,6 +25,8 @@ Run against the installed build with a **synthetic conversation**, unrelated pri
 
 11. In Settings → Recording, turn on **Tell speakers apart** with the network off; the failure must be explained with a Try Again button. Reconnect, try again and wait for Ready. Record a two-track session playing synthetic speech in two voices; after stopping, check for `Them 1` and `Them 2`. Repeat with the Mac's speakers instead of headphones and check that leaked speech on the microphone is labelled `Echo`.
 
+12. While recording, press ⌃⌥⌘M in another app and then choose Mark This Moment in the menu. Check for two `★ marked` lines at the right times and a notification for each. After stopping, the keys must reach other apps again.
+
 ## Agent handoff
 
 1. Install each agent's skill in a test destination or its documented personal folder. Verify the helper runs there, independently of the checkout's working directory.

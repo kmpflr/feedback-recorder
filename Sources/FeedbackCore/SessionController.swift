@@ -45,6 +45,7 @@ public actor SessionController {
     /// is listening for levels.
     private var meterPeak: [Channel: Double] = [:]
     private var onStopped: (@Sendable (SessionFolder, StopReason) -> Void)?
+    private var onStopping: (@Sendable () -> Void)?
     private var onNote: (@Sendable (String) -> Void)?
     private var onHealth: (@Sendable ([HealthChange], HealthSnapshot) -> Void)?
     private var onLevels: (@Sendable ([Channel: Double]) -> Void)?
@@ -86,6 +87,8 @@ public actor SessionController {
     }
 
     public func setOnStopped(_ handler: @escaping @Sendable (SessionFolder, StopReason) -> Void) { onStopped = handler }
+    /// Called when recording has ended, for whatever reason, and finishing the session begins.
+    public func setOnStopping(_ handler: @escaping @Sendable () -> Void) { onStopping = handler }
     public func setOnNote(_ handler: @escaping @Sendable (String) -> Void) { onNote = handler }
     /// Called whenever a side's health changes or a side is heard for the first time, with the
     /// transitions and the state they led to.
@@ -208,6 +211,7 @@ public actor SessionController {
         let stoppedAt = now()
         let stoppedAtSeconds = length ?? elapsed()
         state = .stopping
+        onStopping?()
         for source in sources.values { await source.stop() }
         pumps.forEach { $0.cancel() }
         for pump in pumps { await pump.value }
@@ -308,6 +312,14 @@ public actor SessionController {
         rateMonitor.forget(channel: channel)
         let time = elapsed()
         await report(health.deviceChanged(on: channel, at: time) + health.set(.wrongRate, on: channel, false), at: time, noting: false)
+    }
+
+    /// Marks this moment in the transcript. Returns where, or nil when nothing is being recorded.
+    public func mark() async -> TimeInterval? {
+        guard case .recording = state, let writer else { return nil }
+        let time = elapsed()
+        await writer.append(.mark(time))
+        return time
     }
 
     public func addNote(_ text: String) async {

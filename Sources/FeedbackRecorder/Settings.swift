@@ -26,6 +26,8 @@ enum Settings {
         static let hotkeyKeyCode = "hotkeyKeyCode"
         static let hotkeyModifiers = "hotkeyModifiers"
         static let hotkeyDisplayKey = "hotkeyDisplayKey"
+        static let markKeyCode = "markKeyCode"
+        static let markModifiers = "markModifiers"
     }
 
     static func registerDefaults() {
@@ -41,6 +43,8 @@ enum Settings {
             Key.detectSpeakers: false,
             Key.hotkeyKeyCode: Int(kVK_ANSI_R),
             Key.hotkeyModifiers: Int(controlKey | optionKey | cmdKey),
+            Key.markKeyCode: Int(kVK_ANSI_M),
+            Key.markModifiers: Int(controlKey | optionKey | cmdKey),
         ])
     }
 
@@ -107,6 +111,9 @@ enum Settings {
     static var whisperModel: String? { defaults.string(forKey: Key.whisperModel) }
     static var hotkeyKeyCode: UInt32 { UInt32(defaults.integer(forKey: Key.hotkeyKeyCode)) }
     static var hotkeyModifiers: UInt32 { UInt32(defaults.integer(forKey: Key.hotkeyModifiers)) }
+    /// The shortcut that marks a moment. Defaults only; there is no UI for it.
+    static var markKeyCode: UInt32 { UInt32(defaults.integer(forKey: Key.markKeyCode)) }
+    static var markModifiers: UInt32 { UInt32(defaults.integer(forKey: Key.markModifiers)) }
 
     static var appSupportURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

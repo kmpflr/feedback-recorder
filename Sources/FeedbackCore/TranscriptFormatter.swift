@@ -86,6 +86,9 @@ public enum TranscriptFormatter {
             case .note(let n):
                 flush()
                 out.append("[\(Timestamp.format(n.time))] (\(singleLine(n.text)))")
+            case .mark(let time):
+                flush()
+                out.append("[\(Timestamp.format(time))] ★ marked")
             }
         }
         flush()

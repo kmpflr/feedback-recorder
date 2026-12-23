@@ -5,6 +5,8 @@ import FeedbackCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var status: StatusItemController!
     private var hotkey: HotkeyController?
+    /// Registered only while recording, so the keys stay free for other apps the rest of the time.
+    private var markHotkey: HotkeyController?
     private var settingsWindow: SettingsWindowController?
     private var recordingsWindow: RecordingsWindowController?
     private var checkingAccess = false
@@ -88,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func wireMenu() {
         status.onToggle = { [weak self] in self?.toggle() }
+        status.onMark = { [weak self] in self?.markMoment() }
         status.onCopyCommand = { [weak self] in Task { await self?.copyCommand() } }
         status.onOpenSession = { [weak self] in Task { await self?.openSession() } }
         status.onChooseInput = { [weak self] uid in
@@ -112,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onCaptureShortcut: { [weak self] capturing in
                 self?.capturingShortcut = capturing
                 self?.hotkey?.isEnabled = !capturing
+                self?.markHotkey?.isEnabled = !capturing
             },
             onShortcutChange: { [weak self] shortcut, key in
                 guard let self else { throw CocoaError(.userCancelled) }
@@ -180,6 +184,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .stopping:
                 Notifier.post(title: "Still finishing the last recording", body: "Start the next one as soon as the menu bar icon is back to idle.")
             }
+        }
+    }
+
+    private func registerMarkHotkey() {
+        let label = HotkeyController.describe(keyCode: Settings.markKeyCode, modifiers: Settings.markModifiers)
+        do {
+            markHotkey = nil        // releases the previous session's registration first
+            markHotkey = try HotkeyController(keyCode: Settings.markKeyCode, modifiers: Settings.markModifiers) { [weak self] in
+                Task { @MainActor in self?.markMoment() }
+            }
+            markHotkey?.isEnabled = !capturingShortcut
+            status.markLabel = label
+        } catch {
+            status.markLabel = ""
+            Notifier.post(title: "Mark shortcut unavailable", body: "\(label) is in use. Choose Mark This Moment in the menu instead.")
+        }
+    }
+
+    private func markMoment() {
+        let session: SessionController = controller
+        Task {
+            guard let time = await session.mark() else { return }
+            Notifier.post(title: "Marked", body: "★ at \(Timestamp.format(time))")
         }
     }
 
@@ -260,6 +287,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.didStop(folder: folder, reason: reason)
             }
         }
+        await session.setOnStopping { [weak self, weak session] in
+            Task { @MainActor in
+                guard let self, let session, self.controller === session else { return }
+                self.markHotkey = nil
+                self.status.setStopping()
+            }
+        }
         await session.setOnNote { message in
             Notifier.post(title: "Feedback Recorder", body: message)
         }
@@ -280,8 +314,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard isRecording else { return }
             liveFolder = folder
             if let fallbackNote { await session.addNote(fallbackNote) }
-            guard isRecording else { return }
+            guard isRecording, await session.currentFolder != nil else { return }      // already stopping
             status.setRecording(inputName: input.name)
+            registerMarkHotkey()
             Notifier.post(title: "Recording", body: "\(input.name) · system audio \(mode == .call ? "on" : "off")\(fallbackNote.map { " · " + $0 } ?? "")")
             observeShots(folder: folder)
             recordingsWindow?.refreshIfVisible()

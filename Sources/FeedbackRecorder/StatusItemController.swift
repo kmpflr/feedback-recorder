@@ -39,7 +39,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     var onToggleSystemAudio: (() -> Void)?
     var onSettings: (() -> Void)?
     var onRecordings: (() -> Void)?
+    var onMark: (() -> Void)?
     var hotkeyLabel = ""
+    /// Empty when the shortcut could not be registered; the menu item works either way.
+    var markLabel = ""
 
     override init() {
         super.init()
@@ -307,6 +310,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         toggle.isEnabled = !stopping
         toggle.toolTip = hotkeyLabel
         menu.addItem(toggle)
+        if recording && !stopping {
+            let mark = action("Mark This Moment", #selector(markMoment(_:)))
+            mark.toolTip = markLabel
+            menu.addItem(mark)
+        }
         menu.addItem(.separator())
         menu.addItem(action("Copy feedback command", #selector(copyCommand(_:))))
         menu.addItem(action("Open current session", #selector(openSession(_:))))
@@ -357,6 +365,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggle(_ sender: Any?) { onToggle?() }
+    @objc private func markMoment(_ sender: Any?) { onMark?() }
     @objc private func copyCommand(_ sender: Any?) { onCopyCommand?() }
     @objc private func chooseFeedbackAgent(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let agent = FeedbackAgent(rawValue: raw) else { return }
