@@ -85,10 +85,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         healthItem?.title = healthLine() ?? ""
     }
 
-    /// The input device the live session is recording from, as the menu header shows it.
-    var currentInputName: String { inputName }
-
-    /// The input device the live session is recording from, after a mid-session switch.
+    /// The input device the live session is recording from, after a mid-session switch, as the menu
+    /// header shows it.
     func setInputName(_ name: String) {
         inputName = name
         headerItem?.title = headerTitle()

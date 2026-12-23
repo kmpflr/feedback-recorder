@@ -139,7 +139,7 @@ session.json        capture configuration, heard channels, counts and stop reaso
 vocab.txt           vocabulary copied when the session started
 ```
 
-Audio is WAV during recording, converted to AAC after stopping. Room mode writes `audio/room.m4a`. A session interrupted while recording is marked as crashed on the next launch, with its WAVs kept. One interrupted while its transcript is being finished keeps its real end, but can lack recovered lines and speaker labels. Failed writes can still lose data; this is not a backup system.
+Audio is WAV during recording, converted to AAC after stopping. Room mode writes `audio/room.m4a`. A session interrupted while recording is marked as crashed on the next launch, with its WAVs kept and the length it had reached. One interrupted while its transcript is being finished keeps its real end, but can lack recovered lines and speaker labels. Failed writes can still lose data; this is not a backup system.
 
 After stopping, stretches with loud audio and no transcript are read a second time from the saved audio, by the same on-device recognizer. Anything found is added under a note saying so. Nothing needs installing.
 
@@ -190,7 +190,7 @@ defaults write local.feedback-recorder markModifiers -int 6400   # Control, Opti
 
 **Recent recordings…** in the menu bar opens a searchable list ordered newest first. Search what was said, session names, dates, call/room mode or microphone names, then open a folder, copy its feedback command or rename the session. A match in the transcript shows the line. Names are stored in `session-label.json`; paths stay stable. The list includes recording locations previously selected in this version of the app.
 
-Each recording shows how far its feedback has got: **Not reviewed**, **3 of 8 done**, **2 questions left**, **Reviewed to 10:00** when the call went on after that, or **Done**, taken from its `feedback-items.md`, or **Notes written** when it only has meeting notes (**Partial notes** when they were written during the call). **Unfinished only** hides the finished ones.
+Each recording shows how far its feedback has got: **Not reviewed**, **3 of 8 done**, **2 questions left**, **Reviewed to 10:00** when the call went on after that, or **Done**, taken from its `feedback-items.md`, or **Notes written** when it only has meeting notes (**Partial notes** when the call went on after them). **Unfinished only** hides the finished ones.
 
 <img src="docs/images/recordings.png" width="700" alt="Recent recordings window showing synthetic sessions with search, review progress, copy command, name speakers and rename actions">
 

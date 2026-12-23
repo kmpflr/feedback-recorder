@@ -267,6 +267,9 @@ public actor SessionController {
         onStopped?(folder, outcome)
     }
 
+    /// Whether recording has ended and the session is being finished, or is over.
+    public var isFinishing: Bool { state == .stopping || state == .idle }
+
     /// Moves the microphone channel of a live session to another input device. The session keeps
     /// running: the same transcript, the same audio files, one note to say the input changed.
     /// The new device's noise floor is measured afresh, since it is a different room to the
@@ -283,8 +286,7 @@ public actor SessionController {
         } catch {
             // A plain note, not an error: the capture falls back to the device it was already
             // using, so the recording is intact and the session's own reason still stands. If the
-            // fallback failed too, the microphone has stopped delivering and the health rules say
-            // so in their own words. The caller tells the person their choice did not take.
+            // fallback failed too, the microphone has stopped delivering. The error says which.
             await addNote("could not switch input to \(name): \(error.localizedDescription)")
             return false
         }

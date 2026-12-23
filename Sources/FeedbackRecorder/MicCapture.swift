@@ -10,8 +10,8 @@ final class MicCapture: AudioSource, @unchecked Sendable {
     /// running, from `switchDevice`, so a session can change input without being restarted.
     private var deviceUID: String?
     private let onNote: @Sendable (String) -> Void
-    /// Called when macOS has moved the capture to another device, not for `switchDevice`.
-    private let onDeviceChange: @Sendable () -> Void
+    /// Called with the new device's name when macOS has moved the capture to it, not for `switchDevice`.
+    private let onDeviceChange: @Sendable (String?) -> Void
     private let lock = NSLock()
     private var engine: AVAudioEngine?
     private var continuation: AsyncStream<AudioChunk>.Continuation?
@@ -24,9 +24,9 @@ final class MicCapture: AudioSource, @unchecked Sendable {
     private var lastNote: String?
 
     /// The engine is rebuilt for a device switch, which raises a configuration change of its own;
-    /// `emit` drops a note identical to the last one, and the tracker ignores an echo, so the
-    /// switch writes exactly the one note `SessionController.switchInput` adds itself.
-    init(channel: Channel, deviceUID: String?, onDeviceChange: @escaping @Sendable () -> Void, onNote: @escaping @Sendable (String) -> Void) {
+    /// `emit` drops a note identical to the last one, and the tracker ignores an echo, so a switch
+    /// writes exactly the one note `SessionController.switchInput` adds itself.
+    init(channel: Channel, deviceUID: String?, onDeviceChange: @escaping @Sendable (String?) -> Void, onNote: @escaping @Sendable (String) -> Void) {
         self.channel = channel; self.deviceUID = deviceUID; self.onDeviceChange = onDeviceChange; self.onNote = onNote
     }
 
@@ -59,13 +59,27 @@ final class MicCapture: AudioSource, @unchecked Sendable {
         deviceUID = uid
         stopEngine()
         do {
-            try startEngine()
+            try startEngine(switching: true)
+            if tracker.missed(uid) { throw SwitchFailed(reason: "macOS did not select it", now: nil) }
+            // The caller writes this note. Counting it as the last one lets a later move away from this
+            // device be reported, even back to a microphone macOS had already moved to before.
+            lastNote = tracker.running.map { "input changed to \($0.deviceName)" }
         } catch {
             // Put the capture back on the device that was working rather than leaving the session
-            // with no microphone at all. If even that fails, the throw reaches the caller.
+            // with no microphone at all.
+            stopEngine()
             deviceUID = previous
-            try startEngine()
-            throw error
+            let reason = (error as? SwitchFailed)?.reason ?? error.localizedDescription
+            do { try startEngine(switching: true) } catch { throw SwitchFailed(reason: reason, now: nil) }
+            throw SwitchFailed(reason: reason, now: tracker.running?.deviceName ?? "the previous input")
+        }
+    }
+
+    /// Why the chosen device is not in use, and which one is instead, if any.
+    private struct SwitchFailed: LocalizedError {
+        let reason: String, now: String?
+        var errorDescription: String? {
+            "\(reason); " + (now.map { "still recording from \($0)" } ?? "the microphone is no longer being recorded")
         }
     }
 
@@ -102,7 +116,7 @@ final class MicCapture: AudioSource, @unchecked Sendable {
         do {
             try startEngine()
             // The same device at a new rate restarts without a word.
-            if let change = tracker.deviceChange(since: before) ?? note { onDeviceChange(); emit(change) }
+            if let change = tracker.deviceChange(since: before) ?? note { onDeviceChange(tracker.running?.deviceName); emit(change) }
         } catch {
             emit("microphone capture failed: \(error.localizedDescription)")
         }
@@ -127,7 +141,8 @@ final class MicCapture: AudioSource, @unchecked Sendable {
         continuation?.finish(); continuation = nil
     }
 
-    private func startEngine() throws {
+    /// While `switching`, a device that cannot be selected is the caller's to report and undo.
+    private func startEngine(switching: Bool = false) throws {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let unit = input.audioUnit
@@ -135,7 +150,7 @@ final class MicCapture: AudioSource, @unchecked Sendable {
             var deviceID = id
             let status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
                                  &deviceID, UInt32(MemoryLayout<AudioDeviceID>.size))
-            if status != noErr {
+            if status != noErr, !switching {
                 let name = InputDevices.list().first { $0.uid == uid }?.name ?? uid
                 emit("could not select input \(name): \(status); using \(actualDevice(of: unit)?.name ?? "default input")")
             }

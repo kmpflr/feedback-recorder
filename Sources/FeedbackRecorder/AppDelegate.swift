@@ -197,6 +197,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in self?.markMoment() }
             }
             markHotkey?.isEnabled = !capturingShortcut
+            markHotkey?.onDisabledPress = { [weak self] in
+                Task { @MainActor in
+                    self?.settingsWindow?.window?.makeFirstResponder(nil)
+                    self?.settingsWindow?.model.shortcutError = "\(label) marks a moment while recording. Choose another shortcut."
+                }
+            }
             status.markLabel = label
         } catch {
             status.markLabel = ""
@@ -268,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let micChannel: Channel = mode == .call ? .me : .room
         var sources: [Channel: any AudioSource] = [
             micChannel: MicCapture(channel: micChannel, deviceUID: Settings.inputDeviceUID,
-                                   onDeviceChange: { [weak self] in Task { await self?.controller.inputChanged() } }) { [weak self] note in
+                                   onDeviceChange: { [weak self] name in Task { @MainActor in await self?.inputMoved(to: name) } }) { [weak self] note in
                 Task { await self?.controller.addNote(note) }
             },
         ]
@@ -368,15 +374,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let name = device?.name ?? InputDevices.defaultInput()?.name ?? "the system default input"
         let session: SessionController = controller
         Task {
-            let switched = await session.switchInput(uid: uid, name: name)
-            guard switched else {
-                Notifier.post(title: "Input not switched", body: "Still recording from \(status.currentInputName).")
+            // The microphone is already closed while a recording is being finished.
+            guard await !session.isFinishing else { return }
+            guard await session.switchInput(uid: uid, name: name) else {
+                // The session has noted why, unless it had not started recording yet.
+                if await session.state == .starting {
+                    Notifier.post(title: "Input not switched", body: "\(name) will be used for the next recording.")
+                }
                 return
             }
+            guard await !session.isFinishing else { return }        // stopped while it was switching
             // The menu header reads the device name it was given when the session started.
             status.setInputName(name)
             Notifier.post(title: "Input switched", body: "Now recording from \(name).")
         }
+    }
+
+    /// macOS has moved the live session to another microphone.
+    private func inputMoved(to name: String?) async {
+        guard isRecording else { return }
+        if let name { status.setInputName(name) }
+        await controller.inputChanged()
     }
 
     /// Health reaches here from whichever session raised it, on a main-actor hop that can land
@@ -431,10 +449,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The session in progress, else the last one stopped this launch, else the newest one on disk.
+    /// The session in progress or being finished, else the last one stopped this launch, else the newest
+    /// one on disk.
     /// Each actor property needs its own `await`: the right-hand side of `??` is an autoclosure,
     /// which cannot be asynchronous.
     private func latestFolder() async -> SessionFolder? {
+        if let liveFolder { return liveFolder }
         if let current = await controller.currentFolder { return current }
         if let last = await controller.lastFolder { return last }
         return SessionRecovery.newestSession(root: Settings.sessionRoot)
