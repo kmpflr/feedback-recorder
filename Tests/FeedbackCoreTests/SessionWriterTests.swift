@@ -62,13 +62,15 @@ private func makeWriter(debounce: Duration = .zero) throws -> (SessionWriter, Se
     defer { try? FileManager.default.removeItem(at: folder.url.deletingLastPathComponent()) }
     try await writer.start()
     let producer = Task {
-        for n in 0..<150 {
-            if Task.isCancelled { break }
-            await writer.append(.note(NoteEvent(time: Double(n), text: "Continuous event")))
+        // Runs until cancelled, so the only way to see the text on disk is a flush during the stream.
+        var n = 0.0
+        while !Task.isCancelled {
+            await writer.append(.note(NoteEvent(time: n, text: "Continuous event")))
+            n += 1
             try? await Task.sleep(for: .milliseconds(20))
         }
     }
-    let flushed = await waitUntil(.seconds(1)) {
+    let flushed = await waitUntil {
         (try? String(contentsOf: folder.transcriptURL, encoding: .utf8))?.contains("Continuous event") == true
     }
     producer.cancel()
