@@ -66,12 +66,15 @@ public enum TranscriptEvent: Sendable, Equatable {
     case turn(TranscriptSegment)
     case shot(ScreenshotEvent)
     case note(NoteEvent)
+    /// The user marked this moment as worth coming back to.
+    case mark(TimeInterval)
 
     public var time: TimeInterval {
         switch self {
         case .turn(let s): s.start
         case .shot(let e): e.time
         case .note(let n): n.time
+        case .mark(let time): time
         }
     }
 }

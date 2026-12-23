@@ -35,8 +35,9 @@ At first launch, the app requests microphone, system-audio recording and notific
 
 1. **Start:** click the icon or press ⌃⌥⌘R. Check the notification's input device and capture mode.
 2. **Talk:** copy a screenshot with ⌘⌃⇧4. Newly copied PNG/TIFF images are collected while recording, including images copied from other apps.
-3. **Stop:** press the hotkey, or click the icon and choose Stop. A plain click during recording opens the menu, so stopping takes a deliberate choice.
-4. **Use the result:** open the session folder or paste the copied feedback command into your selected coding agent's chat in the repository you want to change.
+3. **Mark:** press ⌃⌥⌘M, or choose **Mark This Moment** in the menu, when something matters. The transcript gets a ★ there, and the skill lists marked moments first.
+4. **Stop:** press the hotkey, or click the icon and choose Stop. A plain click during recording opens the menu, so stopping takes a deliberate choice.
+5. **Use the result:** open the session folder or paste the copied feedback command into your selected coding agent's chat in the repository you want to change.
 
 Right-click, Control-click or Command-click the icon for the menu. It opens at the pointer on the display you clicked. The **Input** submenu can switch microphones during recording without creating a new session. If the new device fails, capture falls back to the previous input.
 
@@ -164,6 +165,13 @@ The folder picker verifies write access before saving your choice. A changed loc
 Vocabulary is stored at `~/Library/Application Support/FeedbackRecorder/vocab.txt`, up to 100 phrases, one per line. The on-device recognizer receives contextual strings; the skill also uses the session's vocabulary copy to resolve clear mis-hearings. Neither guarantees correct transcription. The shipped vocabulary contains synthetic examples to replace.
 
 In Settings → General, click the displayed shortcut and press Command or Control with at least one other modifier and a key. Escape cancels; Reset restores ⌃⌥⌘R. A successful change takes effect immediately and persists across launches. If macOS rejects a combination, the previous shortcut remains active.
+
+⌃⌥⌘M is taken only while recording. To change it, set a virtual key code and Carbon modifier mask, then start a new recording:
+
+```sh
+defaults write local.feedback-recorder markKeyCode -int 3        # F
+defaults write local.feedback-recorder markModifiers -int 6400   # Control, Option, Command
+```
 
 **Recent recordings…** in the menu bar opens a searchable list ordered newest first. Search session names, dates, call/room mode or microphone names, then open a folder, copy its feedback command or rename the session. Names are stored in `session-label.json`; paths stay stable. The list reads metadata only, and includes recording locations previously selected in this version of the app. It does not scan transcript text or audio.
 

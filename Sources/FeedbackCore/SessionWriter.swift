@@ -23,7 +23,7 @@ public actor SessionWriter {
         switch event {
         case .turn: state.counts.segments += 1
         case .shot: state.counts.shots += 1
-        case .note: break
+        case .note, .mark: break
         }
         scheduleFlush()
     }

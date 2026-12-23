@@ -29,6 +29,8 @@ List actionable items, continuing existing numbering. Each needs a short title, 
 
 `Me` and `Them` identify capture channels, not verified identities. A number (`Them 2`) means the same detected voice throughout this session, still not a verified identity; `Them 2?` is a guess on a short line, so do not rest a decision on who said it. `Echo` is the far side heard again through the microphone, usually garbled: use the matching `Them` line and never list it as separate feedback. `Room` means the microphone carries the conversation; infer speakers only when the content supports it. Use `vocab.txt` to correct unambiguous mis-hearings. Preserve uncertain wording and turn ambiguous requests into questions rather than inventing requirements.
 
+A `★ marked` line is where the user pressed a key because something mattered, usually just after it was said. Read back about a minute from each star and list those items first, noting `★`. If nothing actionable is there, say so rather than skipping it. A star raises priority; it is not approval to implement.
+
 Show the list and ask which items to implement: all, selected numbers, or none. Existing user authorization of specific items is sufficient; do not ask again for the same work. Do not implement unapproved items.
 
 ## Implement and keep a record
