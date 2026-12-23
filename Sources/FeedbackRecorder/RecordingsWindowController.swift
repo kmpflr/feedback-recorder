@@ -40,7 +40,16 @@ final class RecordingsModel: ObservableObject {
     @Published var renameText = ""
     @Published var renameError: String?
     private var generation = UUID()
-    var filtered: [SavedSession] { sessions.filter { $0.matches(query) } }
+    @Published var unfinishedOnly = false
+    /// What was said that matches the query, per session, filled in behind the metadata matches.
+    @Published private(set) var transcriptMatches: [URL: String] = [:]
+    @Published private(set) var searching = false
+    /// Goes up with every reload, since a transcript can have changed in a list that has not.
+    @Published private(set) var revision = 0
+    private var searchedQuery = ""
+    var filtered: [SavedSession] {
+        sessions.filter { (!unfinishedOnly || $0.needsReview) && ($0.matches(query) || transcriptMatches[$0.id] != nil) }
+    }
     var selected: SavedSession? { filtered.first { $0.id == selectedID } }
 
     func reload() async {
@@ -48,7 +57,22 @@ final class RecordingsModel: ObservableObject {
         let roots = Settings.recordingRoots
         let snapshot = await Task.detached(priority: .userInitiated) { SessionLibrary.load(roots: roots) }.value
         guard request == generation else { return }
-        sessions = snapshot.sessions; warnings = snapshot.warnings; loading = false
+        sessions = snapshot.sessions; warnings = snapshot.warnings; loading = false; revision += 1
+    }
+    /// Follows the query as it is typed. SwiftUI cancels the call before when the query changes.
+    func searchTranscripts() async {
+        let query = query.trimmingCharacters(in: .whitespaces), sessions = sessions
+        if query != searchedQuery { transcriptMatches = [:]; searchedQuery = query }
+        searching = query.count >= 2
+        guard searching, (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+        var found: [URL: String] = [:]
+        for await match in SessionLibrary.search(sessions, for: query) {
+            if Task.isCancelled { return }
+            found[match.session] = match.line
+            transcriptMatches[match.session] = match.line
+        }
+        guard !Task.isCancelled else { return }
+        transcriptMatches = found; searching = false
     }
     func beginRename() {
         guard let selected else { return }
@@ -75,8 +99,18 @@ final class RecordingsModel: ObservableObject {
 }
 
 struct RecordingsView: View {
+    private struct SearchKey: Equatable { var query: String; var revision: Int }
     @ObservedObject var model: RecordingsModel
     @AppStorage(Settings.Key.sessionRoot, store: Settings.defaults) private var sessionPath = Settings.defaultSessionRoot.path
+
+    private var emptyTitle: String {
+        if !model.query.isEmpty { return "No matching recordings" }
+        return model.sessions.isEmpty ? "No recordings yet" : "Nothing left to review"
+    }
+    private var emptyHint: String {
+        if !model.query.isEmpty { return "Try a different word, name, date or microphone." }
+        return model.sessions.isEmpty ? "Start a session from the menu bar to see it here." : "Turn off Unfinished only to see every recording."
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -90,15 +124,22 @@ struct RecordingsView: View {
                     .help("Refresh recordings").accessibilityLabel("Refresh recordings")
                     .disabled(model.loading)
             }.padding(20)
-            TextField("Search names, dates, modes or microphones", text: $model.query)
-                .textFieldStyle(.roundedBorder).padding(.horizontal, 20).padding(.bottom, 12)
+            HStack(spacing: 12) {
+                TextField("Search what was said, names, dates or microphones", text: $model.query)
+                    .textFieldStyle(.roundedBorder)
+                Toggle("Unfinished only", isOn: $model.unfinishedOnly)
+                    .help("Hide recordings whose feedback items are all done.")
+            }.padding(.horizontal, 20).padding(.bottom, 12)
+            .task(id: SearchKey(query: model.query, revision: model.revision)) { await model.searchTranscripts() }
             if model.loading && model.sessions.isEmpty {
                 Spacer(); ProgressView("Loading recordings…"); Spacer()
+            } else if model.filtered.isEmpty && model.searching {
+                Spacer(); ProgressView("Searching transcripts…"); Spacer()
             } else if model.filtered.isEmpty {
                 Spacer()
                 Image(systemName: "waveform").font(.largeTitle).foregroundStyle(.secondary)
-                Text(model.query.isEmpty ? "No recordings yet" : "No matching recordings").font(.headline).padding(.top, 8)
-                Text(model.query.isEmpty ? "Start a session from the menu bar to see it here." : "Try a different name, date or microphone.")
+                Text(emptyTitle).font(.headline).padding(.top, 8)
+                Text(emptyHint)
                     .foregroundStyle(.secondary).padding(.top, 2)
                 Spacer()
             } else {
@@ -113,6 +154,9 @@ struct RecordingsView: View {
                                      + " · " + Timestamp.format(Double(session.state.durationSeconds))
                                      + " · \(session.state.counts.shots) images")
                                     .font(.callout).foregroundStyle(.secondary)
+                                if let line = model.transcriptMatches[session.id] {
+                                    Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                                }
                             }
                             Spacer()
                             if session.state.state == .recording {
@@ -120,6 +164,12 @@ struct RecordingsView: View {
                             } else if session.state.stopReason == .error || session.state.stopReason == .crash {
                                 Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
                                     .help("This session ended with an error or interruption; its output may be incomplete.")
+                            }
+                            if session.state.state != .recording {
+                                Text(session.reviewSummary)
+                                    .font(.caption).foregroundStyle(session.needsReview ? .primary : .secondary)
+                                    .help(session.progress == nil ? "The feedback skill has not been run on this recording."
+                                        : "From the feedback-items.md in this recording’s folder.")
                             }
                         }
                         .padding(.vertical, 5).tag(session.id)
