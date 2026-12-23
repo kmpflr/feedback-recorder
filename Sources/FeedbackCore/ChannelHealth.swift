@@ -100,7 +100,12 @@ public struct ChannelHealth: Sendable {
     /// How much the other side has to have said, since this side last spoke, for the silence to
     /// count as one-sided rather than as a pause both sides are taking.
     public let otherSpeechSeconds: TimeInterval
+    /// How much speech-level audio without a transcript is reported, counted within `noTranscriptWindow`.
     public let noTranscriptSeconds: TimeInterval
+    /// Talking fills about half of the time it takes, so real lost speech reaches the total well
+    /// inside this. Without a bound, typing and chair noise reach it over ten quiet minutes: on
+    /// 16 real calls, none of the reports the unbounded total made marked speech that was lost.
+    public let noTranscriptWindow: TimeInterval
     /// How far above its floor a side has to be to fill a level meter completely.
     public let meterRangeDB: Double
 
@@ -114,6 +119,11 @@ public struct ChannelHealth: Sendable {
     /// stretch or starts a new one.
     private var runIsOpen: [Channel: Bool] = [:]
     private var gatedSinceSegment: [Channel: TimeInterval] = [:]
+    /// The same audio by whole second of session time, pruned to `noTranscriptWindow`.
+    private var recentGated: [Channel: [(second: Int, audio: TimeInterval)]] = [:]
+    /// Sides with enough untranscribed loud audio, however spread out, to be worth re-reading once
+    /// the recording is over. Much of it turns out to be noise, so it is not an issue to report.
+    public private(set) var untranscribed: Set<Channel> = []
     private var transcribedSeconds: [Channel: TimeInterval] = [:]
     private var lastSpeech: [Channel: TimeInterval] = [:]
     private var otherTranscribedAtLastSpeech: [Channel: TimeInterval] = [:]
@@ -131,12 +141,14 @@ public struct ChannelHealth: Sendable {
                 floorRiseDBPerSecond: Double = 2, armSeconds: TimeInterval = 3,
                 armWindow: TimeInterval = 60, armOnsets: Int = 3,
                 otherSpeechSeconds: TimeInterval = 30, noTranscriptSeconds: TimeInterval = 45,
+                noTranscriptWindow: TimeInterval = 120,
                 meterRangeDB: Double = 25) {
         self.channels = channels; self.asymmetryPeriod = asymmetryPeriod
         self.speechMarginDB = speechMarginDB; self.floorRiseDBPerSecond = floorRiseDBPerSecond
         self.armSeconds = armSeconds; self.armWindow = armWindow; self.armOnsets = armOnsets
         self.otherSpeechSeconds = otherSpeechSeconds
-        self.noTranscriptSeconds = noTranscriptSeconds; self.meterRangeDB = meterRangeDB
+        self.noTranscriptSeconds = noTranscriptSeconds; self.noTranscriptWindow = noTranscriptWindow
+        self.meterRangeDB = meterRangeDB
         self.issues = Dictionary(uniqueKeysWithValues: channels.map { ($0, []) })
     }
 
@@ -171,6 +183,7 @@ public struct ChannelHealth: Sendable {
         }
         if aboveFloor {
             gatedSinceSegment[channel, default: 0] += audioSeconds
+            noteRecentGated(on: channel, at: time, audioSeconds: audioSeconds)
             extendGatedRun(on: channel, at: time, audioSeconds: audioSeconds)
         } else {
             runIsOpen[channel] = false
@@ -184,7 +197,10 @@ public struct ChannelHealth: Sendable {
             changes += noteSpeech(on: channel, at: time)
         }
         if aboveFloor, heard.contains(channel), gatedSinceSegment[channel, default: 0] >= noTranscriptSeconds {
-            changes += update(.noTranscript, on: channel, true)
+            untranscribed.insert(channel)
+            if recentGated[channel, default: []].reduce(0, { $0 + $1.audio }) >= noTranscriptSeconds {
+                changes += update(.noTranscript, on: channel, true)
+            }
         }
         changes += evaluateAsymmetry(at: time)
         return changes
@@ -210,6 +226,8 @@ public struct ChannelHealth: Sendable {
         var changes = markHeard(channel)
         transcribedSeconds[channel, default: 0] += max(0, end - start)
         gatedSinceSegment[channel] = 0
+        recentGated[channel] = []
+        untranscribed.remove(channel)
         // A line can arrive seconds after it was said, and so from the microphone before this one.
         changes += noteSpeech(on: channel, at: max(end, lastSpeech[channel] ?? 0), onThisDevice: start >= (micSwitch?.time ?? 0))
         changes += update(.noTranscript, on: channel, false)
@@ -252,6 +270,17 @@ public struct ChannelHealth: Sendable {
         }
         gatedRuns[channel] = runs
         runIsOpen[channel] = true
+    }
+
+    private mutating func noteRecentGated(on channel: Channel, at time: TimeInterval, audioSeconds: TimeInterval) {
+        let second = Int(time)
+        var recent = recentGated[channel, default: []]
+        if recent.last?.second == second { recent[recent.count - 1].audio += audioSeconds }
+        else {
+            recent.append((second, audioSeconds))
+            recent.removeAll { Double($0.second) < time - noTranscriptWindow }
+        }
+        recentGated[channel] = recent
     }
 
     /// Drops stretches that have fallen out of `armWindow`. Runs are appended in time order, so the

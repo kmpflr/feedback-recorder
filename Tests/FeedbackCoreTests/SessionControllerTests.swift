@@ -800,18 +800,27 @@ private final class LevelLog: @unchecked Sendable {
 }
 
 private final class FakeBackfill: TranscriptBackfilling, @unchecked Sendable {
+    let name = "a test engine"
     private let lock = NSLock()
     private var _asked: [TranscriptGap] = []
     private var _recovered: [TranscriptSegment] = []
     private var _failure: Error?
     var asked: [TranscriptGap] { lock.withLock { _asked } }
     func willRecover(_ segments: [TranscriptSegment]) { lock.withLock { _recovered = segments } }
+    private var _hangs = false
+    /// Hangs only for the gap that starts at `start`, when set.
+    private var _hangsAt: TimeInterval?
+    func willHang(at start: TimeInterval? = nil) { lock.withLock { _hangs = true; _hangsAt = start } }
     func willFail(_ error: Error) { lock.withLock { _failure = error } }
-    func recover(gaps: [TranscriptGap], folder: SessionFolder) async throws -> [TranscriptSegment] {
+    /// Fails only for the gap that starts here, when set.
+    private var _failsAt: TimeInterval?
+    func willFail(_ error: Error, at start: TimeInterval) { lock.withLock { _failure = error; _failsAt = start } }
+    func recover(_ gap: TranscriptGap, folder: SessionFolder) async throws -> [TranscriptSegment] {
         let (failure, recovered) = lock.withLock { () -> (Error?, [TranscriptSegment]) in
-            _asked = gaps
-            return (_failure, _recovered)
+            _asked.append(gap)
+            return (_failsAt == nil || _failsAt == gap.start ? _failure : nil, _recovered)
         }
+        if lock.withLock({ _hangs && (_hangsAt == nil || _hangsAt == gap.start) }) { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
         if let failure { throw failure }
         return recovered
     }
@@ -819,22 +828,26 @@ private final class FakeBackfill: TranscriptBackfilling, @unchecked Sendable {
 
 /// Drives a session into one annotated dropout on Me and stops it, returning the transcript and
 /// what the backfill was asked for.
-private func sessionWithOneDropout(_ backfill: FakeBackfill, trackStartsAt offset: UInt64 = 0) async throws -> (String, FakeBackfill) {
+private func sessionWithOneDropout(_ backfill: FakeBackfill, trackStartsAt offset: UInt64 = 0,
+                                   speakers: FakeSpeakers? = nil, recoveryTimeout: Duration = .seconds(30),
+                                   buffers: Int = 630, resumesAt resume: Double = 70,
+                                   audio: @Sendable (Int) -> Float = { $0 % 4 == 3 ? 0.001 : 0.3 }) async throws -> (String, FakeBackfill) {
     let root = try tempRoot()
     let me = PushSource(); let engine = PushEngine()
     let controller = SessionController(sources: [.me: me], engine: engine, trackWriter: FakeTracks(),
-                                       shotSource: FakeShots(), backfill: backfill,
+                                       shotSource: FakeShots(), backfill: backfill, recoveryTimeout: recoveryTimeout,
+                                       speakerDetector: speakers,
                                        now: { Date(timeIntervalSince1970: 0) },
                                        hostNow: { 0 }, secondsPerHostTick: 0.001)
     let folder = try await controller.start(config: config(root: root))
     engine.continuation?.yield(TranscriptSegment(channel: .me, start: 0, end: 10, text: "Before the gap."))
     try await Task.sleep(for: .milliseconds(100))
     for i in 0..<10 { me.continuation?.yield(chunk(.me, hostTime: offset + UInt64(i * 100), level: 0.001)) }
-    for i in 10..<630 {                                        // 62 s of talking, nothing transcribed
-        me.continuation?.yield(chunk(.me, hostTime: offset + UInt64(i * 100), level: i % 4 == 3 ? 0.001 : 0.3))
+    for i in 10..<buffers {                                    // by default 62 s of talking, nothing transcribed
+        me.continuation?.yield(chunk(.me, hostTime: offset + UInt64(i * 100), level: audio(i)))
     }
     try await Task.sleep(for: .milliseconds(400))
-    engine.continuation?.yield(TranscriptSegment(channel: .me, start: 70, end: 75, text: "After the gap."))
+    engine.continuation?.yield(TranscriptSegment(channel: .me, start: resume, end: resume + 5, text: "After the gap."))
     try await Task.sleep(for: .milliseconds(200))
     await controller.stop(reason: .user)
     return (try String(contentsOf: folder.transcriptURL, encoding: .utf8), backfill)
@@ -852,7 +865,7 @@ private func sessionWithOneDropout(_ backfill: FakeBackfill, trackStartsAt offse
     #expect(gap.start == 10)              // the end of the line before it
     #expect(gap.end == 70)                // the start of the line that ended it
     #expect(transcript.contains("Me: The bit that was lost."))
-    #expect(transcript.contains("re-read by whisper, 1 line(s) recovered"))
+    #expect(transcript.contains("re-read by a test engine, 1 line(s) recovered"))
 }
 
 /// The audio file starts with the channel's first buffer, not with the session. A gap has to be
@@ -865,7 +878,26 @@ private func sessionWithOneDropout(_ backfill: FakeBackfill, trackStartsAt offse
     #expect(gap.end == 85)                // session time: analyzer second 70 on a track 15 s late
     #expect(gap.trackEnd == 70)
     #expect(transcript.contains("[00:45] Me: The bit that was lost."))
-    #expect(transcript.contains("re-read by whisper, 1 line(s) recovered"))
+    #expect(transcript.contains("re-read by a test engine, 1 line(s) recovered"))
+}
+
+/// Speaker detection works from the words, so they have to move into session time with the line.
+@Test func recoveredWordsArePlacedInSessionTimeToo() async throws {
+    let backfill = FakeBackfill()
+    backfill.willRecover([TranscriptSegment(channel: .me, start: 30, end: 50, text: "First part second part", words: [
+        SpokenWord(text: "First part ", start: 30, end: 38), SpokenWord(text: "second part", start: 42, end: 50),
+    ])])
+    let speakers = FakeSpeakers(spans: ["me.m4a": [SpeakerSpan(voice: "a", start: 0, end: 40), SpeakerSpan(voice: "b", start: 40, end: 70)]])
+    let (transcript, _) = try await sessionWithOneDropout(backfill, trackStartsAt: 15_000, speakers: speakers)
+    #expect(transcript.contains("[00:45] Me 1: First part"))
+    #expect(transcript.contains("[00:57] Me 2: second part"))
+}
+
+@Test func aBackfillThatHangsDoesNotHoldUpTheStop() async throws {
+    let backfill = FakeBackfill()
+    backfill.willHang()
+    let (transcript, _) = try await sessionWithOneDropout(backfill, recoveryTimeout: .milliseconds(100))
+    #expect(transcript.contains("could not re-read the untranscribed audio (Me at 00:10): it took too long"))
 }
 
 @Test func aBackfillThatFailsLeavesTheTranscriptAloneAndSaysSo() async throws {
@@ -873,9 +905,81 @@ private func sessionWithOneDropout(_ backfill: FakeBackfill, trackStartsAt offse
     let backfill = FakeBackfill()
     backfill.willFail(NoWhisper())
     let (transcript, _) = try await sessionWithOneDropout(backfill)
-    #expect(transcript.contains("could not re-read the untranscribed audio: whisper-cli not found"))
+    #expect(transcript.contains("could not re-read the untranscribed audio (Me at 00:10): whisper-cli not found"))
     #expect(transcript.contains("Me: Before the gap."))
     #expect(transcript.contains("Me: After the gap."))
+}
+
+@Test func oneGapThatFailsDoesNotCostTheOthers() async throws {
+    let backfill = FakeBackfill()
+    backfill.willFail(DeviceUnavailable(), at: 75)
+    let transcript = try await sessionWithTwoDropouts(backfill, recoveryTimeout: .seconds(30))
+    #expect(transcript.contains("could not re-read the untranscribed audio (Me at 01:15): device is not connected"))
+}
+
+@Test func oneGapThatHangsDoesNotCostTheOthers() async throws {
+    let backfill = FakeBackfill()
+    backfill.willHang(at: 10)
+    let transcript = try await sessionWithTwoDropouts(backfill, recoveryTimeout: .seconds(1))
+    #expect(transcript.contains("could not re-read the untranscribed audio (Me at 00:10): it took too long"))
+}
+
+/// Dropouts from 10 to 74 s and from 75 to 139 s. Whichever `backfill` can read has a line in it.
+private func sessionWithTwoDropouts(_ backfill: FakeBackfill, recoveryTimeout: Duration) async throws -> String {
+    backfill.willRecover([TranscriptSegment(channel: .me, start: 30, end: 34, text: "The bit that was lost.")])
+    let me = PushSource(), engine = PushEngine()
+    let controller = SessionController(sources: [.me: me], engine: engine, trackWriter: FakeTracks(), shotSource: FakeShots(),
+                                       backfill: backfill, recoveryTimeout: recoveryTimeout,
+                                       now: { Date(timeIntervalSince1970: 0) }, hostNow: { 0 }, secondsPerHostTick: 0.001)
+    let log = HealthLog()
+    await controller.setOnHealth { changes, snapshot in log.record(changes, snapshot) }
+    let folder = try await controller.start(config: config(root: tempRoot()))
+    func say(_ start: Double, _ end: Double) async throws {
+        engine.continuation?.yield(TranscriptSegment(channel: .me, start: start, end: end, text: "Heard."))
+        try await Task.sleep(for: .milliseconds(150))
+    }
+    func talk(_ seconds: Range<Int>) async throws {
+        let before = log.raised.count
+        for i in (seconds.lowerBound * 10)..<(seconds.upperBound * 10) {
+            me.continuation?.yield(chunk(.me, hostTime: UInt64(i * 100), level: i % 4 == 3 ? 0.001 : 0.3))
+        }
+        #expect(await waitUntil { log.raised.count > before })
+        try await Task.sleep(for: .milliseconds(200))
+    }
+    try await say(0, 10); try await talk(0..<74); try await say(74, 75); try await talk(74..<139); try await say(139, 140)
+    await controller.stop(reason: .user)
+    let transcript = try String(contentsOf: folder.transcriptURL, encoding: .utf8)
+    #expect(backfill.asked.map(\.start) == [10, 75])
+    #expect(transcript.contains("Me: The bit that was lost."))
+    return transcript
+}
+
+/// A long quiet stretch with noise in it is re-read just in case. That is only worth a line in the
+/// transcript when something turns up.
+@Test func scatteredNoiseIsReReadWithoutComment() async throws {
+    let noise: @Sendable (Int) -> Float = { $0 % 200 < 20 ? 0.3 : 0.001 }        // 2 s in every 20
+    let backfill = FakeBackfill()
+    let (quiet, asked) = try await sessionWithOneDropout(backfill, buffers: 6000, resumesAt: 600, audio: noise)
+    #expect(asked.asked.map(\.start) == [10])
+    #expect(!quiet.contains("nothing transcribed") && !quiet.contains("re-read"))
+
+    backfill.willRecover([TranscriptSegment(channel: .me, start: 30, end: 34, text: "The bit that was lost.")])
+    let (found, _) = try await sessionWithOneDropout(backfill, buffers: 6000, resumesAt: 600, audio: noise)
+    #expect(found.contains("re-read by a test engine, 1 line(s) recovered"))
+}
+
+/// The transcriber was only slow: the line that ends the wait covers the audio that was counted.
+@Test func aLongSentenceThatArrivesLateIsNotReRead() async throws {
+    let (_, asked) = try await sessionWithOneDropout(FakeBackfill(), resumesAt: 15)
+    #expect(asked.asked.isEmpty)
+}
+
+@Test func aRecoveryThatFindsOnlyPunctuationFoundNothing() async throws {
+    let backfill = FakeBackfill()
+    backfill.willRecover([TranscriptSegment(channel: .me, start: 30, end: 31, text: " . ")])
+    let (transcript, _) = try await sessionWithOneDropout(backfill)
+    #expect(transcript.contains("re-read by a test engine, nothing found"))
+    #expect(!transcript.contains("Me: ."))
 }
 
 @Test func aSessionWithNoDropoutsNeverAsksForARecovery() async throws {

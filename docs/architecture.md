@@ -29,7 +29,7 @@ Microphone and system audio remain separate capture channels. `Me` and `Them` na
 
 Channel health combines transcript evidence, speech-shaped audio, stream delivery and elapsed-time checks. It is heuristic: background noise, quiet microphones and unusual audio can fool it. The UI reports evidence and warnings rather than promising complete capture.
 
-Detected transcript gaps can be reread using an optional local transcription process. Failures leave an explanatory note. Recovery is restricted to gap ranges, and recovered text is marked with its source engine.
+Stretches with enough loud audio and no transcript are reread after stopping, by a fresh pass of the on-device recognizer or by an installed Whisper. Recovery is restricted to those ranges, and recovered text is marked with what read it. Failures leave an explanatory note. A live warning needs more: the loud audio has to be as dense as talking, because typing and echo add up to the same amount over a longer time.
 
 ## Speaker detection
 

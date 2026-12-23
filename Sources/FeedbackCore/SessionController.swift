@@ -16,6 +16,7 @@ public actor SessionController {
     private let trackWriter: any TrackWriting
     private let shotSource: any ShotSource
     private let backfill: (any TranscriptBackfilling)?
+    private let recoveryTimeout: Duration
     private let speakerDetector: (any SpeakerDetecting)?
     private let speakerTimeout: Duration
     private let now: @Sendable () -> Date
@@ -61,11 +62,12 @@ public actor SessionController {
     /// Where each side's transcript had got to, which side is currently inside a dropout, and the
     /// dropouts closed so far. Together they bound the audio worth re-transcribing at stop.
     private var lastSegmentEnd: [Channel: TimeInterval] = [:]
-    private var channelsInDropout: Set<Channel> = []
+    /// Sides whose current untranscribed stretch has been reported in the transcript.
+    private var reportedDropouts: Set<Channel> = []
     private var gaps: [TranscriptGap] = []
 
     public init(sources: [Channel: any AudioSource], engine: any TranscriptionEngine, trackWriter: any TrackWriting,
-                shotSource: any ShotSource, backfill: (any TranscriptBackfilling)? = nil,
+                shotSource: any ShotSource, backfill: (any TranscriptBackfilling)? = nil, recoveryTimeout: Duration = .seconds(900),
                 speakerDetector: (any SpeakerDetecting)? = nil, speakerTimeout: Duration = .seconds(600),
                 now: @escaping @Sendable () -> Date = { Date() },
                 hostNow: @escaping @Sendable () -> UInt64 = { mach_absolute_time() },
@@ -75,7 +77,8 @@ public actor SessionController {
                 starvationTimeout: TimeInterval = 10,
                 meterInterval: Duration = .milliseconds(100)) {
         self.sources = sources; self.engine = engine; self.trackWriter = trackWriter; self.shotSource = shotSource
-        self.backfill = backfill; self.speakerDetector = speakerDetector; self.speakerTimeout = speakerTimeout
+        self.backfill = backfill; self.recoveryTimeout = recoveryTimeout
+        self.speakerDetector = speakerDetector; self.speakerTimeout = speakerTimeout
         self.now = now; self.hostNow = hostNow; self.secondsPerHostTick = secondsPerHostTick
         self.segmentDrainTimeout = segmentDrainTimeout
         self.tickInterval = tickInterval; self.starvationTimeout = starvationTimeout
@@ -105,7 +108,7 @@ public actor SessionController {
             lastBufferTime = [:]
             starvedChannels = []
             lastSegmentEnd = [:]
-            channelsInDropout = []
+            reportedDropouts = []
             gaps = []
             let startedAt = now()
             isReplay = config.isReplay
@@ -462,15 +465,8 @@ public actor SessionController {
             await writer?.append(.note(NoteEvent(time: start, text: segment.engineErrorNoteText)))
             return
         }
-        var aligned = segment
-        aligned.start = start
-        aligned.end = max(start, clock.sessionTime(channel: segment.channel, analyzerTime: segment.end, isEnd: true))
-        aligned.words = segment.words.map { word in
-            let from = clock.sessionTime(channel: segment.channel, analyzerTime: word.start)
-            return SpokenWord(text: word.text, start: from,
-                              end: max(from, clock.sessionTime(channel: segment.channel, analyzerTime: word.end, isEnd: true)))
-        }
-        if channelsInDropout.remove(segment.channel) != nil {
+        let aligned = placedInSession(segment)
+        if health.untranscribed.contains(segment.channel) {
             noteGap(channel: segment.channel, endingAt: aligned.start)
         }
         lastSegmentEnd[segment.channel] = max(lastSegmentEnd[segment.channel] ?? 0, aligned.end)
@@ -518,10 +514,8 @@ public actor SessionController {
         for change in changes where change.issue == .oneSidedRecording && change.channel == .them {
             await writer?.setMicCarriedTheCall(change.raised)
         }
-        // A dropout opens where the transcriber stopped producing lines from audible speech. Its
-        // far end is set by the line that ends it, in `record`.
         for change in changes where change.issue == .noTranscript && change.raised {
-            channelsInDropout.insert(change.channel)
+            reportedDropouts.insert(change.channel)
         }
         guard !changes.isEmpty || health.heard != reportedHeard else { return }
         reportedHeard = health.heard
@@ -529,10 +523,10 @@ public actor SessionController {
         onHealth?(changes, health.snapshot)
     }
 
-    /// Re-transcribes the stretches this session annotated as speech that produced no transcript,
-    /// now that the audio files are closed and final.
+    /// Re-transcribes the stretches with loud audio and no transcript, now that the audio files are
+    /// closed and final. That includes ones too spread out to have been reported as lost speech.
     ///
-    /// Gap annotations bound the audio to retry. Recover only those ranges rather than
+    /// The lines either side of a gap bound the audio to retry. Recover only those ranges rather than
     /// retranscribing the whole recording.
     ///
     /// Anything recovered is written as ordinary turns, which sort into place by their timestamps,
@@ -542,25 +536,34 @@ public actor SessionController {
     private func recoverDroppedSpeech(folder: SessionFolder, endingAt sessionEnd: TimeInterval) async {
         guard let backfill else { return }
         // A dropout still open at stop has no line to close it, so the session's end does.
-        for channel in activeChannels where channelsInDropout.contains(channel) {
+        for channel in activeChannels where health.untranscribed.contains(channel) {
             noteGap(channel: channel, endingAt: sessionEnd)
         }
-        channelsInDropout = []
         let pending = gaps.filter { $0.seconds > 0 }
         guard !pending.isEmpty else { return }
-        do {
-            let recovered = try await backfill.recover(gaps: pending, folder: folder).map(placedInSession)
-            for gap in pending {
-                let found = recovered.filter { $0.channel == gap.channel && $0.start >= gap.start && $0.start < gap.end }
+        // One at a time, each with an equal share of the time left, so a gap that fails or hangs costs
+        // only itself.
+        let deadline = ContinuousClock.now + recoveryTimeout
+        var failed: [TranscriptGap] = [], reason = ""
+        for (index, gap) in pending.enumerated() {
+            do {
+                let share = (deadline - .now) / (pending.count - index)
+                guard share > .zero else { throw TookTooLong() }
+                let found = try await finishing(within: share) { try await backfill.recover(gap, folder: folder) }
+                    .filter { $0.text.contains { $0.isLetter || $0.isNumber } }.map(placedInSession)
+                // The transcript already said speech went missing here, so it has to say how that ended.
+                guard !found.isEmpty || gap.reported else { continue }
                 let what = found.isEmpty ? "nothing found" : "\(found.count) line(s) recovered"
                 await writer?.append(.note(NoteEvent(time: gap.start,
-                                                     text: "\(gap.channel.label): \(Int(gap.seconds.rounded())) s re-read by whisper, \(what)")))
+                                                     text: "\(gap.channel.label): \(Int(gap.seconds.rounded())) s re-read by \(backfill.name), \(what)")))
+                for segment in found { await writer?.append(.turn(segment)) }
+            } catch {
+                failed.append(gap); reason = error.localizedDescription
             }
-            for segment in recovered { await writer?.append(.turn(segment)) }
-        } catch {
-            await writer?.append(.note(NoteEvent(time: sessionEnd,
-                                                 text: "could not re-read the untranscribed audio: \(error.localizedDescription)")))
         }
+        guard !failed.isEmpty else { return }
+        let places = failed.map { "\($0.channel.label) at \(Timestamp.format($0.start))" }.joined(separator: ", ")
+        await writer?.append(.note(NoteEvent(time: sessionEnd, text: "could not re-read the untranscribed audio (\(places)): \(reason)")))
     }
 
     /// Tells the voices on each side apart, now that the audio files are final and any recovered
@@ -597,16 +600,27 @@ public actor SessionController {
     /// Closes the dropout that began at the channel's last transcript line.
     private func noteGap(channel: Channel, endingAt end: TimeInterval) {
         let start = lastSegmentEnd[channel] ?? 0
+        let reported = reportedDropouts.remove(channel) != nil
+        // Loud audio is counted until its line arrives, so a long sentence still being transcribed
+        // looks like a dropout. A stretch shorter than the audio counted in it was that.
+        guard end - start >= health.noTranscriptSeconds else { return }
         gaps.append(TranscriptGap(channel: channel, start: start, end: end,
                                   trackStart: clock?.trackTime(channel: channel, sessionTime: start) ?? start,
-                                  trackEnd: clock?.trackTime(channel: channel, sessionTime: end) ?? end))
+                                  trackEnd: clock?.trackTime(channel: channel, sessionTime: end) ?? end,
+                                  reported: reported))
     }
 
+    /// Moves a line from its track's time to the session's, words included.
     private func placedInSession(_ segment: TranscriptSegment) -> TranscriptSegment {
         guard let clock else { return segment }
         var placed = segment
         placed.start = clock.sessionTime(channel: segment.channel, analyzerTime: segment.start)
         placed.end = max(placed.start, clock.sessionTime(channel: segment.channel, analyzerTime: segment.end, isEnd: true))
+        placed.words = segment.words.map { word in
+            let from = clock.sessionTime(channel: segment.channel, analyzerTime: word.start)
+            return SpokenWord(text: word.text, start: from,
+                              end: max(from, clock.sessionTime(channel: segment.channel, analyzerTime: word.end, isEnd: true)))
+        }
         return placed
     }
 

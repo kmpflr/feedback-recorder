@@ -46,10 +46,13 @@ public struct TranscriptGap: Sendable, Equatable {
     public var end: TimeInterval
     public var trackStart: TimeInterval
     public var trackEnd: TimeInterval
+    /// Whether the transcript already carries a note that speech went untranscribed here.
+    public var reported: Bool
     public var seconds: TimeInterval { max(0, end - start) }
-    public init(channel: Channel, start: TimeInterval, end: TimeInterval, trackStart: TimeInterval, trackEnd: TimeInterval) {
+    public init(channel: Channel, start: TimeInterval, end: TimeInterval, trackStart: TimeInterval, trackEnd: TimeInterval,
+                reported: Bool = true) {
         self.channel = channel; self.start = start; self.end = end
-        self.trackStart = trackStart; self.trackEnd = trackEnd
+        self.trackStart = trackStart; self.trackEnd = trackEnd; self.reported = reported
     }
 }
 
@@ -58,10 +61,12 @@ public struct TranscriptGap: Sendable, Equatable {
 /// The session detects its own dropouts and annotates them; without this it then ships a
 /// transcript it knows is incomplete, with the audio that would fill it sitting in the same folder.
 public protocol TranscriptBackfilling: Sendable {
-    /// Re-transcribes `gaps` from `folder`'s audio, returning what it recovered in
+    /// What the transcript says re-read the audio, as in "12 s re-read by …".
+    var name: String { get }
+    /// Re-transcribes `gap` from `folder`'s audio, returning what it recovered in
     /// track time: seconds into that side's audio file. The controller places it in the session.
-    /// Throwing leaves the transcript as it was, with a note saying the recovery failed.
-    func recover(gaps: [TranscriptGap], folder: SessionFolder) async throws -> [TranscriptSegment]
+    /// Throws when the audio could not be read again, which the transcript then says.
+    func recover(_ gap: TranscriptGap, folder: SessionFolder) async throws -> [TranscriptSegment]
 }
 
 public protocol ShotSource: Sendable {

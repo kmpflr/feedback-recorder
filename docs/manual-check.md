@@ -21,7 +21,7 @@ Run against the installed build with a **synthetic conversation**, unrelated pri
 7. Enable and disable level meters. Confirm microphone/system-audio bars move independently and that the icon remains legible.
 8. Test silence auto-stop. Check its fixed noise threshold against the microphone in use; it may not trigger on every device.
 9. Quit normally during startup and during a synthetic session and verify finalization. Run the build/install script during a disposable session with a custom session root; it must let the app finalize and quit before replacing the bundle. Separately, force-quit a disposable synthetic session, relaunch and check crash recovery and retained WAVs.
-10. With optional local gap-recovery dependencies installed, verify recovery annotations; without them, verify an explanatory note and preservation of existing audio/transcript.
+10. Type and move about for ten minutes without speaking: no lost-speech warning may appear, and no recovery note unless words were found. With Whisper and a model installed, verify that recovery notes name it.
 
 11. In Settings → Recording, turn on **Tell speakers apart** with the network off; the failure must be explained with a Try Again button. Reconnect, try again and wait for Ready. Record a two-track session playing synthetic speech in two voices; after stopping, check for `Them 1` and `Them 2`. Repeat with the Mac's speakers instead of headphones and check that leaked speech on the microphone is labelled `Echo`.
 
