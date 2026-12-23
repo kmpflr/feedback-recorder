@@ -18,7 +18,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Swift tests
-        run: scripts/test.sh
+        # One at a time: started together, the timing tests starve each other on a runner this small.
+        run: scripts/test.sh --no-parallel
       - name: Python tests
         run: |
           python3 -m unittest discover -s skill/tests -v
