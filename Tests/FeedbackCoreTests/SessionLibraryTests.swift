@@ -76,7 +76,7 @@ private func savedSession(root: URL, at seconds: TimeInterval) throws -> Session
 @Test func theLibraryKnowsWhatStillNeedsReview() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("fr-progress-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
-    func session(_ minute: Int, items: String?, stopped: Bool = true) throws {
+    func session(_ minute: Int, items: String?, notes: Bool = false, stopped: Bool = true) throws {
         let start = Date(timeIntervalSince1970: Double(minute) * 60)
         let folder = try SessionFolder.create(root: root, startedAt: start)
         var state = SessionState(startedAt: start, mode: .call, input: InputDevice(name: "Mic", uid: ""), systemAudio: true,
@@ -84,12 +84,14 @@ private func savedSession(root: URL, at seconds: TimeInterval) throws -> Session
         if stopped { state.stop(reason: .user, at: start) }
         try SessionState.encoder.encode(state).write(to: folder.stateURL)
         try items.map { try Data($0.utf8).write(to: folder.feedbackItemsURL) }
+        if notes { try Data("# Notes".utf8).write(to: folder.meetingNotesURL) }
     }
     try session(1, items: nil); try session(2, items: "- [ ] 1. A\n- [x] 2. B\n")
     try session(3, items: "- [x] 1. A\n"); try session(4, items: nil, stopped: false)
+    try session(5, items: nil, notes: true); try session(6, items: "- [ ] 1. A\n", notes: true)
     let sessions = SessionLibrary.load(roots: [root]).sessions        // newest first
-    #expect(sessions.map(\.needsReview) == [false, false, true, true])
-    #expect(sessions.map { $0.progress?.summary } == [nil, "Done", "1 of 2 done", nil])
+    #expect(sessions.map(\.needsReview) == [true, false, false, false, true, true])
+    #expect(sessions.map(\.reviewSummary) == ["0 of 1 done", "Notes written", "Not reviewed", "Done", "1 of 2 done", "Not reviewed"])
 }
 
 /// The skill can be run while the call is still going.
@@ -106,6 +108,18 @@ private func savedSession(root: URL, at seconds: TimeInterval) throws -> Session
     }
     #expect(try summary("[50:00] Me: And one more thing.\n") == "Reviewed to 10:00")
     #expect(try summary("[10:08] Them 2: Yes.\n[50:00] (Me audio stopped delivering)\n[51:00] ★ marked\n") == "Done")
+}
+
+@Test func notesWrittenDuringTheMeetingAreNotTheLastWord() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("fr-notes-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = try savedSession(root: root, at: 1000)         // stops at 1060
+    try Data("# Notes".utf8).write(to: folder.meetingNotesURL)
+    for (written, summary) in [(1030.0, "Partial notes"), (1100.0, "Notes written")] {
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: written)], ofItemAtPath: folder.meetingNotesURL.path)
+        let session = try #require(SessionLibrary.load(roots: [root]).sessions.first)
+        #expect(session.reviewSummary == summary && session.needsReview == (written < 1060))
+    }
 }
 
 @Test func searchFindsWhatWasSaidAndShowsTheLine() async throws {

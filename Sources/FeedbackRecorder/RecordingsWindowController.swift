@@ -131,11 +131,11 @@ final class RecordingsModel: ObservableObject {
         guard let selected else { return }
         if !NSWorkspace.shared.open(selected.folder.url) { error = "This session folder couldn’t be opened. Refresh the list and check that its disk is connected." }
     }
-    func copySelectedCommand() {
+    func copySelectedCommand(_ skill: SessionSkill) {
         guard let selected else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(selected.folder.feedbackCommand(for: Settings.feedbackAgent), forType: .string)
-        Notifier.post(title: "Copied feedback command", body: selected.name)
+        NSPasteboard.general.setString(selected.folder.command(skill, for: Settings.feedbackAgent), forType: .string)
+        Notifier.post(title: "Copied \(skill.displayName) command", body: selected.name)
     }
 }
 
@@ -209,8 +209,9 @@ struct RecordingsView: View {
                             if session.state.state != .recording {
                                 Text(session.reviewSummary)
                                     .font(.caption).foregroundStyle(session.needsReview ? .primary : .secondary)
-                                    .help(session.progress == nil ? "The feedback skill has not been run on this recording."
-                                        : "From the feedback-items.md in this recording’s folder.")
+                                    .help(session.progress != nil ? "From the feedback-items.md in this recording’s folder."
+                                        : session.hasNotes ? "This recording has a meeting-notes.md."
+                                        : "Neither skill has been run on this recording.")
                             }
                         }
                         .padding(.vertical, 5).tag(session.id)
@@ -226,7 +227,11 @@ struct RecordingsView: View {
             Divider()
             HStack {
                 Button("Open Folder", action: model.openSelected)
-                Button("Copy feedback command", action: model.copySelectedCommand)
+                Menu("Copy Command") {
+                    ForEach(SessionSkill.allCases, id: \.self) { skill in
+                        Button("Copy \(skill.displayName) command") { model.copySelectedCommand(skill) }
+                    }
+                } primaryAction: { model.copySelectedCommand(.feedback) }.fixedSize()
                 Spacer()
                 Button("Name Speakers…", action: model.beginNaming)
                     .disabled(model.selected?.state.state != .stopped)

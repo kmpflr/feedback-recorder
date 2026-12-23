@@ -24,6 +24,36 @@ class InstallSkillTests(unittest.TestCase):
                                cwd=scratch, check=True, capture_output=True)
                 self.assertEqual(vocab.read_text(), "Quill\n")
 
+    def install(self, *arguments):
+        return subprocess.run([str(ROOT / "scripts/install-skill.sh"), *arguments], capture_output=True, text=True)
+
+    def test_the_meeting_notes_skill_comes_with_its_helper(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            destination = pathlib.Path(scratch) / "meeting-notes"
+            result = self.install("claude-code", "--skill", "meeting-notes", "--dest", str(destination))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual({p.name for p in destination.iterdir()}, {"SKILL.md", "session_tail.py"})
+            self.assertIn("name: meeting-notes", (destination / "SKILL.md").read_text())
+
+    def test_an_edited_skill_is_kept(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            destination = pathlib.Path(scratch) / "feedback"
+            self.install("codex", "--dest", str(destination))
+            self.install("codex", "--dest", str(destination))         # unchanged: nothing to keep
+            self.assertEqual(list(destination.glob("*replaced*")), [])
+            (destination / "SKILL.md").write_text("my own steps")
+            self.install("codex", "--dest", str(destination))
+            self.assertEqual([p.read_text() for p in destination.glob("*replaced*")], ["my own steps"])
+            self.assertEqual((destination / "SKILL.md").read_bytes(), (ROOT / "skill/SKILL.md").read_bytes())
+
+    def test_bad_options_change_nothing(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            destination = pathlib.Path(scratch) / "x"
+            for options in (["codex", "--skill", "other", "--dest", str(destination)], ["both", "--dest", str(destination)],
+                            ["codex", "--dest"], ["codex", "--nope", str(destination)]):
+                self.assertNotEqual(self.install(*options).returncode, 0, options)
+            self.assertFalse(destination.exists())
+
     def test_unknown_agent_does_not_create_destination(self):
         with tempfile.TemporaryDirectory() as scratch:
             destination = pathlib.Path(scratch) / "feedback"
