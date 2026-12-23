@@ -19,6 +19,10 @@ class InstallSkillTests(unittest.TestCase):
                                         cwd=scratch, check=True, capture_output=True, text=True)
                 self.assertIn('"state": "stopped"', result.stdout)
                 self.assertIn("Save button", result.stdout)
+                vocab = pathlib.Path(scratch) / f"{agent}-vocab.txt"
+                subprocess.run(["python3", str(destination / "add_vocab.py"), "--file", str(vocab), "--", "Quill"],
+                               cwd=scratch, check=True, capture_output=True)
+                self.assertEqual(vocab.read_text(), "Quill\n")
 
     def test_unknown_agent_does_not_create_destination(self):
         with tempfile.TemporaryDirectory() as scratch:

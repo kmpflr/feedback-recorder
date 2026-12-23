@@ -167,7 +167,7 @@ The folder picker verifies write access before saving your choice. A changed loc
 | Recordings folder | `~/FeedbackSessions` | Folder where new sessions are saved |
 | Copy command on stop | On | Replace the clipboard with the selected agent’s feedback command |
 
-Vocabulary is stored at `~/Library/Application Support/FeedbackRecorder/vocab.txt`, up to 100 phrases, one per line. The on-device recognizer receives contextual strings; the skill also uses the session's vocabulary copy to resolve clear mis-hearings. Neither guarantees correct transcription. The shipped vocabulary contains synthetic examples to replace.
+Vocabulary is stored at `~/Library/Application Support/FeedbackRecorder/vocab.txt`, up to 100 phrases, one per line. The on-device recognizer receives contextual strings; the skill also uses the session's vocabulary copy to resolve clear mis-hearings. Neither guarantees correct transcription. When a name keeps being misheard, the skill offers to add it to the list. The shipped vocabulary contains synthetic examples to replace.
 
 In Settings → General, click the displayed shortcut and press Command or Control with at least one other modifier and a key. Escape cancels; Reset restores ⌃⌥⌘R. A successful change takes effect immediately and persists across launches. If macOS rejects a combination, the previous shortcut remains active.
 
