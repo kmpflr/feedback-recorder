@@ -12,7 +12,7 @@ A macOS menu bar app that turns a software review call into a timestamped transc
 - Optionally numbers the speakers on each side of a call by voice, on the Mac.
 - Shows which channels have been heard and warns about missing audio or transcription.
 - Saves plain Markdown, audio, screenshots and JSON in a session folder.
-- Includes one portable feedback skill for Codex and Claude Code. It lists proposed changes before implementing the items you select.
+- Includes two portable skills for Codex and Claude Code. The feedback skill lists proposed changes before implementing the items you select. The meeting notes skill writes decisions, action items and open questions.
 
 The app records and transcribes locally. **Using the optional AI skill can send transcripts and images to the coding agent's configured service.** See [Privacy](docs/privacy.md) for the full boundary.
 
@@ -61,6 +61,16 @@ scripts/install-skill.sh both
 Choose **Feedback agent → Codex / Claude Code** in the app menu. **Copy feedback command** and the optional automatic copy after stopping use that selection. Turn automatic copying off in Settings to preserve your clipboard. Existing installations default to Claude Code. Codex uses `$feedback`; `/feedback` is a separate built-in Codex command and should not be used to invoke this skill.
 
 Both agents use the same `SKILL.md` and helper. Open the agent in the project you want to change, with access to the local session folder. The skill lists requests with timestamps and screenshots, marks unclear requests as questions, and implements the items you select. It records what it covered in `feedback-items.md`, so you can run it mid-call and again later. If a newly installed skill does not appear, restart the agent.
+
+The installer keeps an edited `SKILL.md` beside the new one instead of overwriting it.
+
+For meetings that are not software reviews, install the meeting notes skill too:
+
+```sh
+scripts/install-skill.sh claude-code --skill meeting-notes
+```
+
+**Copy meeting notes command** in the menu, or the arrow beside **Copy Command** in Recent recordings, gives `/meeting-notes <session>` (`$meeting-notes` in Codex). It writes `meeting-notes.md` in the session folder, with a timestamp on every decision, action item and open question, and changes nothing else.
 
 For a project-scoped installation, supply a destination:
 
@@ -180,9 +190,9 @@ defaults write local.feedback-recorder markModifiers -int 6400   # Control, Opti
 
 **Recent recordings…** in the menu bar opens a searchable list ordered newest first. Search what was said, session names, dates, call/room mode or microphone names, then open a folder, copy its feedback command or rename the session. A match in the transcript shows the line. Names are stored in `session-label.json`; paths stay stable. The list includes recording locations previously selected in this version of the app.
 
-Each recording shows how far its feedback has got: **Not reviewed**, **3 of 8 done**, **2 questions left**, **Reviewed to 10:00** when the call went on after that, or **Done**, taken from its `feedback-items.md`. **Unfinished only** hides the finished ones.
+Each recording shows how far its feedback has got: **Not reviewed**, **3 of 8 done**, **2 questions left**, **Reviewed to 10:00** when the call went on after that, or **Done**, taken from its `feedback-items.md`, or **Notes written** when it only has meeting notes (**Partial notes** when they were written during the call). **Unfinished only** hides the finished ones.
 
-<img src="docs/images/recordings.png" width="700" alt="Recent recordings window showing synthetic sessions with search, open, copy command and rename actions">
+<img src="docs/images/recordings.png" width="700" alt="Recent recordings window showing synthetic sessions with search, review progress, copy command, name speakers and rename actions">
 
 ## Develop
 

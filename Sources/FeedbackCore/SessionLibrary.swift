@@ -9,18 +9,22 @@ public struct SavedSession: Identifiable, Sendable, Equatable {
     public let progress: FeedbackProgress?
     /// Where the review stopped, when everything it found is dealt with but people went on talking.
     public let reviewedTo: TimeInterval?
+    /// Whether the meeting notes skill has written notes for this session.
+    public let hasNotes: Bool
+    /// Notes written while the meeting was still going on.
+    public let notesArePartial: Bool
     public var name: String { customName ?? folder.url.lastPathComponent }
 
     /// Whether there is still something to do here. A recording in progress is not overdue.
     public var needsReview: Bool {
         guard state.state != .recording else { return false }
-        return reviewedTo != nil || progress?.isFinished != true
+        return reviewedTo != nil || (progress.map { !$0.isFinished } ?? (!hasNotes || notesArePartial))
     }
 
     /// How far this session has got, for a list.
     public var reviewSummary: String {
         if let reviewedTo { return "Reviewed to \(Timestamp.format(reviewedTo))" }
-        return progress?.summary ?? "Not reviewed"
+        return progress?.summary ?? (!hasNotes ? "Not reviewed" : notesArePartial ? "Partial notes" : "Notes written")
     }
 
     private var details: String {
@@ -89,10 +93,13 @@ public enum SessionLibrary {
                     do {
                         let state = try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: folder.stateURL))
                         let label = (try? Data(contentsOf: labelURL(folder))).flatMap { try? JSONDecoder().decode(Label.self, from: $0) }
+                        let notesWritten = (try? FileManager.default.attributesOfItem(atPath: folder.meetingNotesURL.path))?[.modificationDate] as? Date
                         let progress = (try? String(contentsOf: folder.feedbackItemsURL, encoding: .utf8)).map(FeedbackProgress.init(items:))
                         result.sessions.append(SavedSession(
                             folder: folder, state: state, customName: label?.name,
-                            progress: progress, reviewedTo: progress.flatMap { reviewedTo($0, in: folder) }))
+                            progress: progress, reviewedTo: progress.flatMap { reviewedTo($0, in: folder) },
+                            hasNotes: notesWritten != nil,
+                            notesArePartial: notesWritten.map { $0 < (state.stoppedAt ?? $0) } ?? false))
                     } catch {
                         result.warnings.append("Couldn’t read \(entry.lastPathComponent): \(error.localizedDescription)")
                     }

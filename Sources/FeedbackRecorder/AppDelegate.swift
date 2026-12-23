@@ -93,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func wireMenu() {
         status.onToggle = { [weak self] in self?.toggle() }
         status.onMark = { [weak self] in self?.markMoment() }
-        status.onCopyCommand = { [weak self] in Task { await self?.copyCommand() } }
+        status.onCopyCommand = { [weak self] skill in Task { await self?.copyCommand(skill) } }
         status.onOpenSession = { [weak self] in Task { await self?.openSession() } }
         status.onChooseInput = { [weak self] uid in
             Settings.inputDeviceUID = uid
@@ -440,11 +440,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return SessionRecovery.newestSession(root: Settings.sessionRoot)
     }
 
-    private func copyCommand() async {
+    private func copyCommand(_ skill: SessionSkill) async {
         guard let folder = await latestFolder() else {
             Notifier.post(title: "No session yet", body: "Start a session first."); return
         }
-        let command = folder.feedbackCommand(for: Settings.feedbackAgent)
+        let command = folder.command(skill, for: Settings.feedbackAgent)
         copy(command)
         Notifier.post(title: "Copied for \(Settings.feedbackAgent.displayName)", body: command)
     }

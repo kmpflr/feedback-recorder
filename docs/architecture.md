@@ -51,7 +51,7 @@ A status item can appear in several displays' menu bars. Programmatically clicki
 
 ## Agent independence
 
-`FeedbackAgent` selects the prompt syntax. Recording produces the same files regardless of the selection. Both installers copy the same skill and helper, which read only new transcript material and keep a session-local record of items. The workflow asks which items to implement before unapproved changes are made.
+`FeedbackAgent` selects the prompt syntax. Recording produces the same files regardless of the selection. `SessionSkill` selects which skill the prompt names. Installing for either agent copies the same files. The feedback skill keeps a session-local record of items; the meeting notes skill writes one notes file. The workflow asks which items to implement before unapproved changes are made.
 
 ## Verification boundary
 

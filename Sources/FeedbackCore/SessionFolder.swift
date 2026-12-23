@@ -18,19 +18,23 @@ public struct SessionFolder: Sendable, Equatable {
     }
     /// The checklist the feedback skill keeps.
     public var feedbackItemsURL: URL { url.appendingPathComponent("feedback-items.md") }
+    /// What the meeting notes skill writes.
+    public var meetingNotesURL: URL { url.appendingPathComponent("meeting-notes.md") }
     public var vocabURL: URL { url.appendingPathComponent("vocab.txt") }
     /// Kept for callers using the original Claude Code integration.
     public var feedbackCommand: String { feedbackCommand(for: .claudeCode) }
 
     /// A prompt for the selected coding agent, ready to paste into its chat.
-    public func feedbackCommand(for agent: FeedbackAgent) -> String {
+    public func feedbackCommand(for agent: FeedbackAgent) -> String { command(.feedback, for: agent) }
+
+    public func command(_ skill: SessionSkill, for agent: FeedbackAgent) -> String {
         let path = url.path
         let needsQuotes = path.rangeOfCharacter(from: .whitespacesAndNewlines) != nil
             || path.contains("\"") || path.contains("\\")
         let argument = needsQuotes
             ? "\"\(path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\""
             : path
-        return "\(agent.skillInvocation) \(argument)"
+        return "\(agent.invocation(of: skill)) \(argument)"
     }
 
     public static func folderName(for date: Date, timeZone: TimeZone = .current) -> String {

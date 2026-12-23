@@ -33,7 +33,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private static let symbolSize = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
 
     var onToggle: (() -> Void)?
-    var onCopyCommand: (() -> Void)?
+    var onCopyCommand: ((SessionSkill) -> Void)?
     var onOpenSession: (() -> Void)?
     var onChooseInput: ((String?) -> Void)?           // nil = follow system default
     var onToggleSystemAudio: (() -> Void)?
@@ -316,7 +316,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             menu.addItem(mark)
         }
         menu.addItem(.separator())
-        menu.addItem(action("Copy feedback command", #selector(copyCommand(_:))))
+        for skill in SessionSkill.allCases {
+            let copy = action("Copy \(skill.displayName) command", #selector(copyCommand(_:)))
+            copy.representedObject = skill.rawValue
+            menu.addItem(copy)
+        }
         menu.addItem(action("Open current session", #selector(openSession(_:))))
         menu.addItem(action("Recent recordings…", #selector(showRecordings(_:))))
         menu.addItem(action("Open recordings folder", #selector(openRoot(_:))))
@@ -366,7 +370,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func toggle(_ sender: Any?) { onToggle?() }
     @objc private func markMoment(_ sender: Any?) { onMark?() }
-    @objc private func copyCommand(_ sender: Any?) { onCopyCommand?() }
+    @objc private func copyCommand(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let skill = SessionSkill(rawValue: raw) else { return }
+        onCopyCommand?(skill)
+    }
     @objc private func chooseFeedbackAgent(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let agent = FeedbackAgent(rawValue: raw) else { return }
         Settings.feedbackAgent = agent
