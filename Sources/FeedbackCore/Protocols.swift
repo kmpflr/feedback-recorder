@@ -38,13 +38,18 @@ public protocol TrackWriting: Sendable {
 
 /// A stretch of one side's audio that produced no transcript, bounded by the transcript either
 /// side of it: from the end of the last line before the gap to the start of the first line after.
+/// `start`/`end` are session time; `trackStart`/`trackEnd` are the same stretch's position in that
+/// side's audio file, which begins with the first buffer delivered rather than with the session.
 public struct TranscriptGap: Sendable, Equatable {
     public var channel: Channel
     public var start: TimeInterval
     public var end: TimeInterval
+    public var trackStart: TimeInterval
+    public var trackEnd: TimeInterval
     public var seconds: TimeInterval { max(0, end - start) }
-    public init(channel: Channel, start: TimeInterval, end: TimeInterval) {
+    public init(channel: Channel, start: TimeInterval, end: TimeInterval, trackStart: TimeInterval, trackEnd: TimeInterval) {
         self.channel = channel; self.start = start; self.end = end
+        self.trackStart = trackStart; self.trackEnd = trackEnd
     }
 }
 
@@ -53,7 +58,8 @@ public struct TranscriptGap: Sendable, Equatable {
 /// The session detects its own dropouts and annotates them; without this it then ships a
 /// transcript it knows is incomplete, with the audio that would fill it sitting in the same folder.
 public protocol TranscriptBackfilling: Sendable {
-    /// Re-transcribes `gaps` from `folder`'s audio, returning what it recovered in session time.
+    /// Re-transcribes `gaps` from `folder`'s audio, returning what it recovered in
+    /// track time: seconds into that side's audio file. The controller places it in the session.
     /// Throwing leaves the transcript as it was, with a note saying the recovery failed.
     func recover(gaps: [TranscriptGap], folder: SessionFolder) async throws -> [TranscriptSegment]
 }

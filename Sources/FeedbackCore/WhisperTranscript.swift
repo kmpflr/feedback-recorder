@@ -14,7 +14,7 @@ public enum WhisperTranscript {
         let transcription: [Segment]
     }
 
-    /// Segments in session time, from a re-read that began at `offsetBy` seconds into the session.
+    /// Segments in track time, from a re-read that began at `offsetBy` seconds into the audio file.
     ///
     /// Whisper pads its text with a leading space and emits bracketed markers — `[BLANK_AUDIO]`,
     /// `(silence)` — for stretches with nothing on them. Those are not speech and must not reach the

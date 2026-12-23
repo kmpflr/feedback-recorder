@@ -371,7 +371,8 @@ public actor SessionController {
 
     private func handle(_ chunk: AudioChunk, targetFormat: AVAudioFormat) async {
         guard case .recording = state else { return }
-        clock?.noteBuffer(channel: chunk.channel, hostTime: chunk.hostTime)
+        clock?.noteBuffer(channel: chunk.channel, hostTime: chunk.hostTime,
+                          audioSeconds: Double(chunk.buffer.frameLength) / chunk.buffer.format.sampleRate)
         let arrival = clock?.sessionTime(hostTime: chunk.hostTime) ?? 0
         lastBufferTime[chunk.channel] = arrival
         if starvedChannels.remove(chunk.channel) != nil {
@@ -433,10 +434,9 @@ public actor SessionController {
         }
         var aligned = segment
         aligned.start = start
-        aligned.end = clock.sessionTime(channel: segment.channel, analyzerTime: segment.end)
+        aligned.end = max(start, clock.sessionTime(channel: segment.channel, analyzerTime: segment.end, isEnd: true))
         if channelsInDropout.remove(segment.channel) != nil {
-            gaps.append(TranscriptGap(channel: segment.channel,
-                                      start: lastSegmentEnd[segment.channel] ?? 0, end: aligned.start))
+            noteGap(channel: segment.channel, endingAt: aligned.start)
         }
         lastSegmentEnd[segment.channel] = max(lastSegmentEnd[segment.channel] ?? 0, aligned.end)
         await writer?.append(.turn(aligned))
@@ -507,13 +507,13 @@ public actor SessionController {
         guard let backfill else { return }
         // A dropout still open at stop has no line to close it, so the session's end does.
         for channel in activeChannels where channelsInDropout.contains(channel) {
-            gaps.append(TranscriptGap(channel: channel, start: lastSegmentEnd[channel] ?? 0, end: sessionEnd))
+            noteGap(channel: channel, endingAt: sessionEnd)
         }
         channelsInDropout = []
         let pending = gaps.filter { $0.seconds > 0 }
         guard !pending.isEmpty else { return }
         do {
-            let recovered = try await backfill.recover(gaps: pending, folder: folder)
+            let recovered = try await backfill.recover(gaps: pending, folder: folder).map(placedInSession)
             for gap in pending {
                 let found = recovered.filter { $0.channel == gap.channel && $0.start >= gap.start && $0.start < gap.end }
                 let what = found.isEmpty ? "nothing found" : "\(found.count) line(s) recovered"
@@ -525,6 +525,22 @@ public actor SessionController {
             await writer?.append(.note(NoteEvent(time: sessionEnd,
                                                  text: "could not re-read the untranscribed audio: \(error.localizedDescription)")))
         }
+    }
+
+    /// Closes the dropout that began at the channel's last transcript line.
+    private func noteGap(channel: Channel, endingAt end: TimeInterval) {
+        let start = lastSegmentEnd[channel] ?? 0
+        gaps.append(TranscriptGap(channel: channel, start: start, end: end,
+                                  trackStart: clock?.trackTime(channel: channel, sessionTime: start) ?? start,
+                                  trackEnd: clock?.trackTime(channel: channel, sessionTime: end) ?? end))
+    }
+
+    private func placedInSession(_ segment: TranscriptSegment) -> TranscriptSegment {
+        guard let clock else { return segment }
+        var placed = segment
+        placed.start = clock.sessionTime(channel: segment.channel, analyzerTime: segment.start)
+        placed.end = max(placed.start, clock.sessionTime(channel: segment.channel, analyzerTime: segment.end, isEnd: true))
+        return placed
     }
 
     /// A channel that delivered audio and then went quiet — the output device changed, the machine
