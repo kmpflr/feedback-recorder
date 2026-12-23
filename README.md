@@ -152,7 +152,7 @@ The folder picker verifies write access before saving your choice. A changed loc
 | Feedback agent | Claude Code | Command syntax copied for Codex or Claude Code |
 | Level meters | On | Show per-channel input levels |
 | Silence auto-stop | 10 minutes | Stop after prolonged silence |
-| One-sided silence warning | 3 minutes | Warn about a missing or silent side of a call |
+| One-sided silence warning | 3 minutes | Warn about a missing side of a call, a far side that goes quiet, or a microphone that stops hearing even the room. Once you have been heard on the current microphone, listening without speaking does not warn |
 | Tell speakers apart | Off | Number the voices on each side after stopping |
 | Recordings folder | `~/FeedbackSessions` | Folder where new sessions are saved |
 | Copy command on stop | On | Replace the clipboard with the selected agent’s feedback command |

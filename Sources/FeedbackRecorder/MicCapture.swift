@@ -9,7 +9,9 @@ final class MicCapture: AudioSource, @unchecked Sendable {
     /// The device this capture is pinned to, or nil to follow the system default. Settable while
     /// running, from `switchDevice`, so a session can change input without being restarted.
     private var deviceUID: String?
-    private let onDeviceChange: @Sendable (String) -> Void
+    private let onNote: @Sendable (String) -> Void
+    /// Called when macOS has moved the capture to another device, not for `switchDevice`.
+    private let onDeviceChange: @Sendable () -> Void
     private let lock = NSLock()
     private var engine: AVAudioEngine?
     private var continuation: AsyncStream<AudioChunk>.Continuation?
@@ -18,14 +20,14 @@ final class MicCapture: AudioSource, @unchecked Sendable {
     /// What the last restart was aiming for and what it actually got, so a configuration
     /// change can be told apart from the echo of our own device selection.
     private var tracker = InputConfigurationTracker()
-    /// The last note handed to `onDeviceChange`, so an identical one is not written twice.
+    /// The last note handed to `onNote`, so an identical one is not written twice.
     private var lastNote: String?
 
     /// The engine is rebuilt for a device switch, which raises a configuration change of its own;
     /// `emit` drops a note identical to the last one, and the tracker ignores an echo, so the
     /// switch writes exactly the one note `SessionController.switchInput` adds itself.
-    init(channel: Channel, deviceUID: String?, onDeviceChange: @escaping @Sendable (String) -> Void) {
-        self.channel = channel; self.deviceUID = deviceUID; self.onDeviceChange = onDeviceChange
+    init(channel: Channel, deviceUID: String?, onDeviceChange: @escaping @Sendable () -> Void, onNote: @escaping @Sendable (String) -> Void) {
+        self.channel = channel; self.deviceUID = deviceUID; self.onDeviceChange = onDeviceChange; self.onNote = onNote
     }
 
     func start() async throws -> AsyncStream<AudioChunk> {
@@ -95,10 +97,12 @@ final class MicCapture: AudioSource, @unchecked Sendable {
         // neither has, this notification is the echo of our own selection.
         guard case .restart(let note) = tracker.decide(running: runningConfiguration(),
                                                       desired: targetConfiguration()) else { return }
+        let before = tracker
         stopEngine()
         do {
             try startEngine()
-            if let note { emit(note) }
+            // The same device at a new rate restarts without a word.
+            if let change = tracker.deviceChange(since: before) ?? note { onDeviceChange(); emit(change) }
         } catch {
             emit("microphone capture failed: \(error.localizedDescription)")
         }
@@ -110,7 +114,7 @@ final class MicCapture: AudioSource, @unchecked Sendable {
     private func emit(_ note: String) {
         guard note != lastNote else { return }
         lastNote = note
-        onDeviceChange(note)
+        onNote(note)
     }
 
     private func stopLocked() {
