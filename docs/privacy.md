@@ -12,6 +12,8 @@ The app remembers previously selected recording locations so its recent-recordin
 
 Files use ordinary filesystem permissions, without an application-level encryption layer or automatic retention cleanup. Delete sessions when no longer needed and account for any backups or synced copies. Crash recovery retains WAV audio. A failed transcription or write can leave incomplete output.
 
+Suggesting speaker names reads the calendar events that overlap one recording, only when you ask, and keeps nothing but the names you save. Those names go into the transcript, so they reach whatever reads it, including a coding agent.
+
 ## Coding-agent handoff
 
 The recorder does not send a session to a coding agent automatically. By default it copies a prompt containing the session path when recording stops; automatic copying can be disabled in Settings. Manual copying remains available. When you invoke the feedback skill, the agent reads transcript text, metadata and referenced images. Those inputs may be transmitted to its configured service under that service's settings. Choosing Codex or Claude Code changes the prompt syntax, not this privacy boundary.

@@ -15,4 +15,5 @@
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSMicrophoneUsageDescription</key><string>Feedback Recorder records your side of the conversation.</string>
   <key>NSAudioCaptureUsageDescription</key><string>Feedback Recorder records the other side of the call from system audio.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Feedback Recorder suggests speaker names from the guests of the calendar event you recorded.</string>
 </dict></plist>
