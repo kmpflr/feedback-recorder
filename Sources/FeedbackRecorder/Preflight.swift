@@ -10,7 +10,8 @@ enum Preflight {
         Settings.ensureVocabularyFile()
 
         var report = await checkAccess()
-        report.recovered = (try? SessionRecovery.recoverOrphans(root: Settings.sessionRoot)) ?? []
+        // Every known location: the folder can be changed while a session is recording into the old one.
+        report.recovered = Settings.recordingRoots.flatMap { SessionRecovery.recoverOrphans(root: $0) }
         return report
     }
 

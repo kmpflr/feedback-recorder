@@ -11,7 +11,7 @@ public struct SavedSession: Identifiable, Sendable, Equatable {
     public let reviewedTo: TimeInterval?
     /// Whether the meeting notes skill has written notes for this session.
     public let hasNotes: Bool
-    /// Notes written while the meeting was still going on.
+    /// Notes written from a transcript that went on after them.
     public let notesArePartial: Bool
     public var name: String { customName ?? folder.url.lastPathComponent }
 
@@ -72,9 +72,9 @@ public enum SessionLibrary {
         public var warnings: [String]
     }
 
-    /// Reads session metadata, optional display names and the feedback checklist. Never opens
-    /// recordings. Opens a transcript only when its checklist is finished, to see whether the review
-    /// reached the end.
+    /// Reads session metadata, optional display names, the feedback checklist and meeting notes. Never
+    /// opens recordings. Opens a transcript only when its checklist is finished or it has notes, to see
+    /// whether they reached the end.
     public static func load(roots: [URL]) -> Snapshot {
         var result = Snapshot(sessions: [], warnings: [])
         var seen: Set<URL> = []
@@ -93,13 +93,13 @@ public enum SessionLibrary {
                     do {
                         let state = try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: folder.stateURL))
                         let label = (try? Data(contentsOf: labelURL(folder))).flatMap { try? JSONDecoder().decode(Label.self, from: $0) }
-                        let notesWritten = (try? FileManager.default.attributesOfItem(atPath: folder.meetingNotesURL.path))?[.modificationDate] as? Date
                         let progress = (try? String(contentsOf: folder.feedbackItemsURL, encoding: .utf8)).map(FeedbackProgress.init(items:))
                         result.sessions.append(SavedSession(
                             folder: folder, state: state, customName: label?.name,
-                            progress: progress, reviewedTo: progress.flatMap { reviewedTo($0, in: folder) },
-                            hasNotes: notesWritten != nil,
-                            notesArePartial: notesWritten.map { $0 < (state.stoppedAt ?? $0) } ?? false))
+                            progress: progress,
+                            reviewedTo: progress.flatMap { $0.isFinished ? $0.coveredThrough : nil }.flatMap { goesOn(after: $0, in: folder) ? $0 : nil },
+                            hasNotes: FileManager.default.fileExists(atPath: folder.meetingNotesURL.path),
+                            notesArePartial: notesArePartial(folder, state)))
                     } catch {
                         result.warnings.append("Couldn’t read \(entry.lastPathComponent): \(error.localizedDescription)")
                     }
@@ -117,11 +117,21 @@ public enum SessionLibrary {
     /// during the call stopped.
     private static let reviewSlack: TimeInterval = 30
 
-    private static func reviewedTo(_ progress: FeedbackProgress, in folder: SessionFolder) -> TimeInterval? {
-        guard progress.isFinished, let covered = progress.coveredThrough,
-              let transcript = try? String(contentsOf: folder.transcriptURL, encoding: .utf8),
-              let last = SpokenLines.lastTime(in: transcript), last > covered + reviewSlack else { return nil }
-        return covered
+    /// Whether people went on talking after `covered`.
+    private static func goesOn(after covered: TimeInterval, in folder: SessionFolder) -> Bool {
+        guard let transcript = try? String(contentsOf: folder.transcriptURL, encoding: .utf8),
+              let last = SpokenLines.lastTime(in: transcript) else { return false }
+        return last > covered + reviewSlack
+    }
+
+    /// The notes say how far they go. Ones that do not are judged by when they were last saved.
+    private static func notesArePartial(_ folder: SessionFolder, _ state: SessionState) -> Bool {
+        if let notes = try? String(contentsOf: folder.meetingNotesURL, encoding: .utf8), let covered = FeedbackProgress(items: notes).coveredThrough {
+            return goesOn(after: covered, in: folder)
+        }
+        let written = (try? FileManager.default.attributesOfItem(atPath: folder.meetingNotesURL.path))?[.modificationDate] as? Date
+        guard let written, let stoppedAt = state.stoppedAt else { return false }
+        return written < stoppedAt
     }
 
     /// The transcript line that matches `query` in each of `sessions` that has one, as they are found.

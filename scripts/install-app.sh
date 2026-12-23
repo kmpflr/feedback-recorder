@@ -10,7 +10,7 @@ DEST="/Applications/Feedback Recorder.app"
 FR_NO_LAUNCH=1 scripts/build.sh
 
 if [[ ! -w /Applications ]]; then
-  echo "/Applications is not writable by $(whoami) — run: sudo cp -R FeedbackRecorder.app \"$DEST\""
+  echo "/Applications is not writable by $(whoami) — run: sudo rm -rf \"$DEST\" && sudo cp -R \"$PWD/FeedbackRecorder.app\" \"$DEST\""
   exit 1
 fi
 

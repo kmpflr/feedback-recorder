@@ -26,6 +26,11 @@ class PublicationTests(unittest.TestCase):
             git("commit", "--allow-empty", "-m", "Use private email")
             self.assertIn("commit metadata: non-placeholder email address", publication.check(root))
 
+    def test_githubs_own_address_on_a_merge_is_not_private(self):
+        self.assertEqual(publication.issues_in_text("GitHub <noreply" + "@" + "github.com>"), [])
+        for address in ("person" + "@" + "github.com", "noreply" + "@" + "github.com.test", "x.noreply" + "@" + "github.com"):
+            self.assertEqual(publication.issues_in_text(address), ["non-placeholder email address"])
+
     def test_recordings_are_rejected_even_if_force_added(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = pathlib.Path(scratch)

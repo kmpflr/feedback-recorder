@@ -14,10 +14,10 @@ actor VoiceMemoryStore: VoiceRecognizing {
         return names
     }
 
-    func learn(_ names: [String: String], in folder: SessionFolder) throws {
+    func learn(_ names: [String: String], confirming: [String: String], in folder: SessionFolder) throws {
         guard Settings.rememberVoices else { return }
         var memory = load()
-        memory.learn(names, session: folder.realPath)
+        memory.learn(names, confirming: confirming, session: folder.realPath)
         try save(memory)
     }
 

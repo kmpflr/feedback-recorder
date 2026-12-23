@@ -14,7 +14,7 @@ final class SettingsPanelModel: ObservableObject {
     @Published var accessError: String?
     @Published var microphoneStatus = "Not checked"
     @Published var notificationStatus = "Not checked"
-    enum SpeakerModel: Equatable { case unknown, preparing, ready, failed(String) }
+    enum SpeakerModel: Equatable { case unknown, missing, preparing, ready, failed(String) }
     @Published var speakerModel = SpeakerModel.unknown
     let onMetersChanged: () -> Void
     let onCaptureShortcut: (Bool) -> Void
@@ -48,6 +48,12 @@ final class SettingsPanelModel: ObservableObject {
         speakerModel = .preparing
         do { try await FluidSpeakerDetector.prepare(); speakerModel = .ready }
         catch { speakerModel = .failed(error.localizedDescription) }
+    }
+
+    /// Says so when a download never finished, which is otherwise forgotten once the app quits.
+    func checkSpeakerModel() {
+        guard speakerModel == .unknown || speakerModel == .missing else { return }
+        speakerModel = FluidSpeakerDetector.isDownloaded ? .unknown : .missing
     }
 
     @Published var rememberedVoices: [String] = []

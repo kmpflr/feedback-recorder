@@ -76,7 +76,7 @@ public struct InputConfiguration: Sendable, Equatable {
 /// The question that ends both: has anything moved since the last time the engine was built —
 /// either the device the capture is meant to use, or the one it actually ended up on?
 public struct InputConfigurationTracker: Sendable {
-    private var running: InputConfiguration?
+    public private(set) var running: InputConfiguration?
     private var desired: InputConfiguration?
     private var recorded = false
 
@@ -105,6 +105,12 @@ public struct InputConfigurationTracker: Sendable {
     public func deviceChange(since earlier: InputConfigurationTracker) -> String? {
         guard let before = earlier.running, let after = running, !before.isSameDevice(as: after) else { return nil }
         return "input changed to \(after.deviceName)"
+    }
+
+    /// Whether the engine is known to have ended up on another device than the one chosen.
+    public func missed(_ uid: String?) -> Bool {
+        guard let uid, let got = running?.deviceUID else { return false }
+        return got != uid
     }
 
     private func change(from: InputConfiguration?, to: InputConfiguration?) -> InputConfiguration.Decision {

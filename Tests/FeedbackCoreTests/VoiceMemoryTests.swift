@@ -60,6 +60,54 @@ private let kim: [Float] = [0, 1, 0], between: [Float] = [1, 0.9, 0]
     #expect(memory.hear(["Them": similar], session: "/d") == ["Them": "Kim"])
 }
 
+/// Saving the sheet for an old recording confirms the names it already had. That must not bring back
+/// one that has been corrected since.
+@Test func savingAnUnchangedNameDoesNotUndoACorrection() {
+    var memory = VoiceMemory()
+    _ = memory.hear(["Them 1": dana, "Them 2": kim], session: "/a")
+    memory.learn(["Them 1": "Dna"], session: "/a")
+    _ = memory.hear(["Them": danaLater], session: "/b")
+    memory.learn(["Them": "Dana"], session: "/b")
+    memory.learn(["Them 2": "Kim"], confirming: ["Them 1": "Dna"], session: "/a")
+    #expect(memory.voices.map(\.name) == ["Dana", "Kim"])
+
+    // The same when the old name is a real person who is still on file.
+    var other = VoiceMemory()
+    let sam: [Float] = [0, 0, 1]
+    _ = other.hear(["Them 1": dana, "Them 2": sam], session: "/a")
+    other.learn(["Them 1": "Sam", "Them 2": "Sam"], session: "/a")
+    _ = other.hear(["Them": danaLater], session: "/b")
+    other.learn(["Them": "Dana"], session: "/b")
+    other.learn([:], confirming: ["Them 1": "Sam", "Them 2": "Sam"], session: "/a")
+    #expect(other.hear(["Them": dana], session: "/c") == ["Them": "Dana"])
+}
+
+/// The voice is still recognisable as someone else's after the corrected recording's own print is gone.
+@Test func anOldNameStaysCorrectedOnceItsPrintHasBeenReplaced() {
+    var memory = VoiceMemory()
+    let sam: [Float] = [0, 0, 1]
+    _ = memory.hear(["Them": sam], session: "/sam"); memory.learn(["Them": "Sam"], session: "/sam")
+    _ = memory.hear(["Them": dana], session: "/a"); memory.learn(["Them": "Sam"], session: "/a")
+    for i in 1...VoiceMemory.printsPerVoice + 1 {
+        _ = memory.hear(["Them": [1, Float(i) / 50, 0]], session: "/\(i)"); memory.learn(["Them": "Dana"], session: "/\(i)")
+    }
+    memory.learn([:], confirming: ["Them": "Sam"], session: "/a")
+    #expect(memory.hear(["Them": dana], session: "/next") == ["Them": "Dana"])
+}
+
+/// A name given by voice and left as it was is the user's word that it was right.
+@Test func confirmingARecognisedNameAddsTheVoice() {
+    var memory = VoiceMemory()
+    _ = memory.hear(["Them": dana], session: "/a")
+    memory.learn(["Them": "Dana"], session: "/a")
+    _ = memory.hear(["Them": danaLater], session: "/b")
+    memory.learn([:], confirming: ["Them": "Dana"], session: "/b")
+    #expect(memory.voices.map(\.name) == ["Dana"] && memory.voices[0].prints.count == 2)
+    memory.forget("Dana")
+    memory.learn([:], confirming: ["Them": "Dana"], session: "/b")
+    #expect(memory.voices.isEmpty)
+}
+
 @Test func clearingANameForgetsThatVoice() {
     var memory = VoiceMemory()
     _ = memory.hear(["Them": dana], session: "/a")

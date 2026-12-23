@@ -22,7 +22,7 @@ public struct FeedbackProgress: Sendable, Equatable {
     public init(items text: String) {
         coveredThrough = text.firstMatch(of: #/covered-through:\s*\[?([\d:]+)/#).flatMap { Timestamp.parse(String($0.1)) }
         for line in text.split(whereSeparator: \.isNewline) {
-            guard let match = line.firstMatch(of: #/^\s*[-*] \[(.)\] /#) else { continue }
+            guard let match = line.firstMatch(of: #/^\s*[-*] \[\s*([^\s\[\]]?)\s*\] /#) else { continue }
             switch match.1 {
             case "x", "X": done += 1
             case "-": break

@@ -10,7 +10,8 @@ public struct ChannelClock: Sendable {
     /// A run of continuous delivery: where it starts in the channel's audio, and in the session.
     private struct Span { var track: TimeInterval; var session: TimeInterval }
 
-    /// Buffers arrive with some jitter. Only a break longer than this counts as missing audio.
+    /// Buffers arrive with some jitter. A new span starts after a break longer than this, or once many
+    /// shorter ones have put the channel's audio this far behind.
     static let holeThreshold: TimeInterval = 0.5
 
     public let sessionStartHostTime: UInt64
@@ -28,7 +29,8 @@ public struct ChannelClock: Sendable {
     public mutating func noteBuffer(channel: Channel, hostTime: UInt64, audioSeconds: TimeInterval = 0) {
         let arrival = seconds(from: sessionStartHostTime, to: hostTime)
         let track = delivered[channel] ?? 0
-        if let expected = due[channel] {
+        if let span = spans[channel]?.last {
+            let expected = min(due[channel] ?? arrival, span.session + track - span.track)
             if audioSeconds > 0, arrival - expected > Self.holeThreshold {
                 spans[channel]?.append(Span(track: track, session: arrival))
             }

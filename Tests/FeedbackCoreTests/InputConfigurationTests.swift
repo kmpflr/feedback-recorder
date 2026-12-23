@@ -117,3 +117,14 @@ private let builtIn = InputConfiguration(deviceUID: "builtin-uid", deviceName: "
     let tracker = InputConfigurationTracker()
     #expect(tracker.decide(running: jabra, desired: jabra) == .restart(note: "input changed to Jabra Link 380"))
 }
+
+@Test func aSwitchThatLandedOnAnotherMicrophoneIsNotASuccess() {
+    var tracker = InputConfigurationTracker()
+    tracker.started(running: builtIn, desired: jabra)
+    #expect(tracker.missed("jabra-uid"))
+    #expect(!tracker.missed(nil))                        // following the system default
+    tracker.started(running: jabra, desired: jabra)
+    #expect(!tracker.missed("jabra-uid"))
+    tracker.started(running: nil, desired: jabra)        // unknown is not a failure
+    #expect(!tracker.missed("jabra-uid"))
+}

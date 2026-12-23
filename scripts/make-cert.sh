@@ -28,6 +28,8 @@ if security find-certificate -c "$NAME" "$KEYCHAIN" >/dev/null 2>&1; then
   exit 0
 fi
 
+# Always the openssl macOS ships. macOS's security tool cannot import the PKCS#12 that OpenSSL 3, which
+# Homebrew installs, writes by default, and the flag that changes it is an error in macOS's own.
 cat > "$TMP/cert.cnf" <<EOF
 [req]
 distinguished_name = dn
@@ -40,9 +42,8 @@ keyUsage = critical, digitalSignature
 extendedKeyUsage = critical, codeSigning
 basicConstraints = critical, CA:false
 EOF
-openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout "$TMP/key.pem" -out "$TMP/cert.pem" -config "$TMP/cert.cnf" 2>/dev/null
-# -legacy: macOS's security tool cannot import OpenSSL 3's default PBES2 PKCS#12.
-openssl pkcs12 -export -legacy -inkey "$TMP/key.pem" -in "$TMP/cert.pem" -out "$TMP/cert.p12" -passout pass:temp -name "$NAME"
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout "$TMP/key.pem" -out "$TMP/cert.pem" -config "$TMP/cert.cnf" 2>/dev/null
+/usr/bin/openssl pkcs12 -export -inkey "$TMP/key.pem" -in "$TMP/cert.pem" -out "$TMP/cert.p12" -passout pass:temp -name "$NAME"
 security import "$TMP/cert.p12" -k "$KEYCHAIN" -P temp -T /usr/bin/codesign -T /usr/bin/security
 # Trust for code signing. This may show a macOS password dialog once.
 security add-trusted-cert -p codeSign -k "$KEYCHAIN" "$TMP/cert.pem"

@@ -19,7 +19,7 @@ private func session(in root: URL, name: String, state: RecordingState, startedA
     let done = try session(in: root, name: "2026-09-02_0900", state: .stopped, startedAt: Date(timeIntervalSince1970: 500))
     try Data("junk".utf8).write(to: root.appendingPathComponent("notes.txt"))   // non-session entry is ignored
     let now = Date(timeIntervalSince1970: 5000)
-    let recovered = try SessionRecovery.recoverOrphans(root: root, now: now)
+    let recovered = SessionRecovery.recoverOrphans(root: root, now: now)
     #expect(recovered == [orphan.url])
     let s = try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: orphan.stateURL))
     #expect(s.state == .stopped && s.stopReason == .crash && s.stoppedAt == now)
@@ -37,4 +37,37 @@ private func session(in root: URL, name: String, state: RecordingState, startedA
     #expect(SessionRecovery.newestSession(root: root) == tenth)
     let renamed = try session(in: root, name: "a-reviewed-session", state: .stopped, startedAt: date.addingTimeInterval(10))
     #expect(SessionRecovery.newestSession(root: root) == renamed)
+}
+
+/// The app may not be opened again for days. The recording did not go on until then.
+@Test func aCrashedSessionKeepsTheLengthItHadReached() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("fr-length-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let start = Date(timeIntervalSince1970: 1000), nextDay = start.addingTimeInterval(86_400)
+    func recovered(_ folder: SessionFolder) throws -> SessionState {
+        _ = SessionRecovery.recoverOrphans(root: root, now: nextDay)
+        return try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: folder.stateURL))
+    }
+    let long = try session(in: root, name: "long", state: .recording, startedAt: start)
+    var state = try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: long.stateURL))
+    state.durationSeconds = 600
+    try SessionState.encoder.encode(state).write(to: long.stateURL)
+    let saved = try recovered(long)
+    #expect(saved.stopReason == .crash && saved.durationSeconds == 600 && saved.stoppedAt == start.addingTimeInterval(600))
+
+    // Killed before the length was first saved: the file's own date is the best there is.
+    let short = try session(in: root, name: "short", state: .recording, startedAt: start)
+    try FileManager.default.setAttributes([.modificationDate: start.addingTimeInterval(3)], ofItemAtPath: short.stateURL.path)
+    #expect(try recovered(short).durationSeconds == 3)
+}
+
+@Test func oneSessionThatCannotBeSavedDoesNotStopTheOthers() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("fr-locked-\(UUID())")
+    let folders = try ["a", "b", "c"].map { try session(in: root, name: $0, state: .recording, startedAt: Date(timeIntervalSince1970: 1000)) }
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folders[1].url.path)
+    defer {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folders[1].url.path)
+        try? FileManager.default.removeItem(at: root)
+    }
+    #expect(SessionRecovery.recoverOrphans(root: root) == [folders[0].url, folders[2].url])
 }

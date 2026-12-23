@@ -27,7 +27,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        Task { await model.refreshPassiveStatus() }
+        // The window is kept when closed, so what it shows can have changed since.
+        model.checkSpeakerModel()
+        Task { await model.refreshPassiveStatus(); await model.refreshVoices() }
     }
 
     @objc private func openSettings(_ sender: Any?) { present() }
@@ -198,6 +200,9 @@ struct RecorderSettingsView: View {
             if detectSpeakers {
                 switch model.speakerModel {
                 case .unknown: EmptyView()
+                case .missing:
+                    Text("The speaker model has not been downloaded.").font(.callout).foregroundStyle(.red)
+                    Button("Download") { Task { await model.prepareSpeakerModel() } }
                 case .preparing:
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Downloading the speaker model…") }
                 case .ready: LabeledContent("Speaker model", value: "Ready")

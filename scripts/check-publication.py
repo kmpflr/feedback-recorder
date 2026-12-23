@@ -11,6 +11,7 @@ import sys
 EMAIL = re.compile(r"[A-Za-z0-9_.+%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 HOME_PATH = re.compile(r"/Users" + r"/([^/\s\"']+)")
 DEVELOPMENT_MODEL = re.compile(r"\b(?:Claude|GPT|Gemini|Llama)[ -]+(?:\d[\w.-]*|[A-Z][a-z]+[ -]+\d[\w.-]*)", re.I)
+GITHUB_MERGE = "noreply" + "@" + "github.com"       # the committer of every merge made on github.com
 FORBIDDEN_SUFFIXES = {".wav", ".m4a", ".mp3", ".mov", ".mp4", ".pem", ".key", ".p12", ".pfx"}
 
 
@@ -18,6 +19,8 @@ def issues_in_text(text):
     found = []
     for address in EMAIL.findall(text):
         domain = address.rsplit("@", 1)[1].lower()
+        if address.lower() == GITHUB_MERGE:
+            continue
         if domain != "example.com" and not domain.endswith("users.noreply.github.com"):
             found.append("non-placeholder email address")
     for match in HOME_PATH.finditer(text):
