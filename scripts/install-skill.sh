@@ -15,7 +15,7 @@ shift
 custom_destination=""
 skill="feedback"
 while (( $# )); do
-  if (( $# < 2 )); then echo "$1 needs a value." >&2; exit 2; fi
+  if (( $# < 2 )) || [[ -z "$2" ]]; then echo "$1 needs a value." >&2; exit 2; fi
   case "$1" in
     --dest)
       if [[ "$agent" == "both" ]]; then echo 'Use --dest <skill-folder> with one agent only.' >&2; exit 2; fi
@@ -28,7 +28,7 @@ while (( $# )); do
 done
 case "$skill" in
   feedback) files=(skill/SKILL.md skill/session_tail.py skill/add_vocab.py) ;;
-  meeting-notes) files=(skill-meeting-notes/SKILL.md skill/session_tail.py) ;;
+  meeting-notes) files=(skill-meeting-notes/SKILL.md skill-meeting-notes/session_tail.py) ;;
   *) echo "Unknown skill: $skill" >&2; exit 2 ;;
 esac
 

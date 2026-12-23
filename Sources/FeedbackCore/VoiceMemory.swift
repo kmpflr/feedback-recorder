@@ -87,7 +87,9 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         for (label, name) in confirming.sorted(by: { $0.key < $1.key }) {
             guard let print = unnamed[heard].prints[label], let name = SpeakerNames.clean(name),
                   let index = voices.firstIndex(where: { $0.name == name }),
-                  !voices.contains(where: { $0.name != name && $0.prints.contains(print) }) else { continue }
+                  !voices.contains(where: { voice in
+                      voice.name != name && voice.prints.contains { DetectedVoices.similarity($0, print) >= Self.samePerson }
+                  }) else { continue }
             unnamed[heard].names[label] = name
             if !voices[index].prints.contains(print) { file([print], at: index) }
         }

@@ -10,7 +10,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
 class BuildSafetyTests(unittest.TestCase):
-    def run_build(self, quit_fails):
+    def run_build(self, quit_error=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / 'scripts').mkdir()
@@ -31,7 +31,7 @@ class BuildSafetyTests(unittest.TestCase):
                 'pgrep': 'test -f running',
                 'sleep': 'exit 0',
                 'osascript': "test -f FeedbackRecorder.app/original || exit 9\ncat >/dev/null\n" +
-                             ('exit 1' if quit_fails else 'rm running'),
+                             (f"echo '{quit_error}' >&2; exit 1" if quit_error else 'rm running'),
             }
             (root / 'bin').mkdir()
             for name, body in commands.items():
@@ -44,14 +44,21 @@ class BuildSafetyTests(unittest.TestCase):
             return result, (root / 'FeedbackRecorder.app/original').exists(), (root / 'FeedbackRecorder.app/Contents/MacOS/FeedbackRecorder').exists()
 
     def test_failed_quit_preserves_existing_bundle(self):
-        result, original, replacement = self.run_build(quit_fails=True)
+        result, original, replacement = self.run_build('AppleEvent timed out. (-1712)')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('still finishing', result.stderr)
         self.assertTrue(original)
         self.assertFalse(replacement)
 
+    def test_an_app_that_was_never_asked_is_not_waited_for(self):
+        result, original, _ = self.run_build('Not authorized to send Apple events. (-1743)')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(original)
+        self.assertIn('-1743', result.stderr)
+        self.assertNotIn('still finishing', result.stderr)
+
     def test_successful_quit_precedes_bundle_replacement(self):
-        result, original, replacement = self.run_build(quit_fails=False)
+        result, original, replacement = self.run_build()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(original)
         self.assertTrue(replacement)

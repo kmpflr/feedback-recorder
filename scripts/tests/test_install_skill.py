@@ -58,6 +58,7 @@ class InstallSkillTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue((pathlib.Path(scratch) / ".claude/skills" / skill / "SKILL.md").exists())
                 self.assertEqual(sorted((ROOT / source).iterdir()), before)
+                self.assertTrue((ROOT / source / "session_tail.py").exists())
 
     def test_a_relative_destination_is_the_callers(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -69,7 +70,7 @@ class InstallSkillTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             destination = pathlib.Path(scratch) / "x"
             for options in (["codex", "--skill", "other", "--dest", str(destination)], ["both", "--dest", str(destination)],
-                            ["codex", "--dest"], ["codex", "--nope", str(destination)]):
+                            ["codex", "--dest"], ["codex", "--dest", ""], ["codex", "--nope", str(destination)]):
                 self.assertNotEqual(self.install(*options).returncode, 0, options)
             self.assertFalse(destination.exists())
 

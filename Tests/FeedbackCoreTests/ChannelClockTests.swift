@@ -56,3 +56,13 @@ import Testing
     #expect(abs(clock.sessionTime(channel: .me, analyzerTime: 3_599) - 3_622.6) <= ChannelClock.holeThreshold)
     #expect(abs(clock.trackTime(channel: .me, sessionTime: 3_622.6) - 3_599) <= ChannelClock.holeThreshold)
 }
+
+/// Audio labelled with too low a rate counts for more time than it took, which must not hide the break
+/// when the user then switches to a microphone that works.
+@Test func aBreakAfterOvercountedAudioPutsTheTrackBackInStep() {
+    var clock = ChannelClock(sessionStartHostTime: 0, secondsPerHostTick: 0.001)
+    for i in 0..<600 { clock.noteBuffer(channel: .me, hostTime: UInt64(i * 100), audioSeconds: 0.2) }             // 60 s, counted as 120
+    for i in 0..<200 { clock.noteBuffer(channel: .me, hostTime: UInt64(61_500 + i * 100), audioSeconds: 0.1) }
+    #expect(abs(clock.sessionTime(channel: .me, analyzerTime: 130) - 71.5) < 1e-6)
+    #expect(abs(clock.trackTime(channel: .me, sessionTime: 71.5) - 130) < 1e-6)
+}

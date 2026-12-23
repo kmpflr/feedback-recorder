@@ -82,6 +82,19 @@ private let kim: [Float] = [0, 1, 0], between: [Float] = [1, 0.9, 0]
     #expect(other.hear(["Them": dana], session: "/c") == ["Them": "Dana"])
 }
 
+/// The voice is still recognisable as someone else's after the corrected recording's own print is gone.
+@Test func anOldNameStaysCorrectedOnceItsPrintHasBeenReplaced() {
+    var memory = VoiceMemory()
+    let sam: [Float] = [0, 0, 1]
+    _ = memory.hear(["Them": sam], session: "/sam"); memory.learn(["Them": "Sam"], session: "/sam")
+    _ = memory.hear(["Them": dana], session: "/a"); memory.learn(["Them": "Sam"], session: "/a")
+    for i in 1...VoiceMemory.printsPerVoice + 1 {
+        _ = memory.hear(["Them": [1, Float(i) / 50, 0]], session: "/\(i)"); memory.learn(["Them": "Dana"], session: "/\(i)")
+    }
+    memory.learn([:], confirming: ["Them": "Sam"], session: "/a")
+    #expect(memory.hear(["Them": dana], session: "/next") == ["Them": "Dana"])
+}
+
 /// A name given by voice and left as it was is the user's word that it was right.
 @Test func confirmingARecognisedNameAddsTheVoice() {
     var memory = VoiceMemory()

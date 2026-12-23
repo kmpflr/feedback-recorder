@@ -10,15 +10,16 @@ public struct ChannelClock: Sendable {
     /// A run of continuous delivery: where it starts in the channel's audio, and in the session.
     private struct Span { var track: TimeInterval; var session: TimeInterval }
 
-    /// Buffers arrive with some jitter. A new span starts once the channel's audio has fallen further
-    /// behind than this, in one break or in many short ones.
+    /// Buffers arrive with some jitter. A new span starts after a break longer than this, or once many
+    /// shorter ones have put the channel's audio this far behind.
     static let holeThreshold: TimeInterval = 0.5
 
     public let sessionStartHostTime: UInt64
     private let secondsPerHostTick: Double
     private var spans: [Channel: [Span]] = [:]
-    /// Audio delivered so far per channel.
+    /// Audio delivered so far per channel, and the session time at which the next buffer is due.
     private var delivered: [Channel: TimeInterval] = [:]
+    private var due: [Channel: TimeInterval] = [:]
 
     public init(sessionStartHostTime: UInt64, secondsPerHostTick: Double = ChannelClock.machSecondsPerTick()) {
         self.sessionStartHostTime = sessionStartHostTime
@@ -29,13 +30,15 @@ public struct ChannelClock: Sendable {
         let arrival = seconds(from: sessionStartHostTime, to: hostTime)
         let track = delivered[channel] ?? 0
         if let span = spans[channel]?.last {
-            if audioSeconds > 0, arrival - (span.session + track - span.track) > Self.holeThreshold {
+            let expected = min(due[channel] ?? arrival, span.session + track - span.track)
+            if audioSeconds > 0, arrival - expected > Self.holeThreshold {
                 spans[channel]?.append(Span(track: track, session: arrival))
             }
         } else {
             spans[channel] = [Span(track: 0, session: arrival)]
         }
         delivered[channel] = track + audioSeconds
+        due[channel] = arrival + audioSeconds
     }
 
     /// Session time of a moment in the channel's audio. The last sample before a break and the first

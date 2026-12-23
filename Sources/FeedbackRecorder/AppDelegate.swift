@@ -372,17 +372,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let name = device?.name ?? InputDevices.defaultInput()?.name ?? "the system default input"
+        guard !starting else {
+            Notifier.post(title: "Input not switched", body: "The recording is still starting. Choose \(name) again in a moment.")
+            return
+        }
         let session: SessionController = controller
         Task {
-            // The microphone is already closed while a recording is being finished.
-            guard await !session.isFinishing else { return }
-            guard await session.switchInput(uid: uid, name: name) else {
-                // The session has noted why, unless it had not started recording yet.
-                if await session.state == .starting {
-                    Notifier.post(title: "Input not switched", body: "\(name) will be used for the next recording.")
-                }
-                return
-            }
+            // The microphone is already closed while a recording is being finished. When a switch fails,
+            // the session notes why and what it is recording from.
+            guard await !session.isFinishing, await session.switchInput(uid: uid, name: name) else { return }
             guard await !session.isFinishing else { return }        // stopped while it was switching
             // The menu header reads the device name it was given when the session started.
             status.setInputName(name)
