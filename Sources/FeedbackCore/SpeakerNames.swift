@@ -16,6 +16,8 @@ public enum SpeakerNames {
     /// Label characters that would break the transcript's own grammar are not allowed in a name.
     private static let reserved = CharacterSet(charactersIn: ":()[]").union(.newlines).union(.controlCharacters)
     private static let maxLength = 60
+    /// Starts the header line listing names that came from `VoiceMemory` rather than from a person.
+    static let recognisedPrefix = "- Named by voice: "
 
     /// The name as it can be written, or nil when nothing usable is left.
     public static func clean(_ name: String) -> String? {
@@ -52,9 +54,10 @@ public enum SpeakerNames {
     }
 
     /// The transcript with `names` by label. A label that is not in `names` keeps what it has; one
-    /// whose name is blank goes back to the plain label.
+    /// whose name is blank goes back to the plain label. Whoever saves names has seen the ones
+    /// recognised by voice, so the header stops calling them unconfirmed.
     public static func applying(_ names: [String: String], to transcript: String) -> String {
-        transcript.split(separator: "\n", omittingEmptySubsequences: false).map { raw -> Substring in
+        transcript.split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.hasPrefix(recognisedPrefix) }.map { raw -> Substring in
             guard let line = Line(raw), let name = names[String(line.side)] else { return raw }
             let label = "\(line.side)\(line.unsure ? "?" : "")"
             return "\(line.time) \(labelled(label, name: clean(name))): \(line.text)"

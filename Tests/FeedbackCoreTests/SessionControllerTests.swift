@@ -1145,20 +1145,39 @@ private struct FakeSpeakers: SpeakerDetecting {
     var spans: [String: [SpeakerSpan]] = [:]
     var failure: String?
     var hangs = false
+    var prints: [String: [Float]] = [:]
     func speakers(in track: URL) async throws -> DetectedVoices {
         struct Failure: LocalizedError { var errorDescription: String? }
         if let failure { throw Failure(errorDescription: failure) }
         if hangs { try await Task.sleep(for: .seconds(60)) }
-        return DetectedVoices(spans: spans[track.lastPathComponent] ?? [])
+        return DetectedVoices(spans: spans[track.lastPathComponent] ?? [], voiceprints: prints)
     }
 }
 
+private final class FakeVoices: VoiceRecognizing, @unchecked Sendable {
+    private(set) var asked: [String: [Float]] = [:]
+    func names(for prints: [String: [Float]], in folder: SessionFolder) async -> [String: String] {
+        asked = prints
+        return ["Them 2": "Dana"]
+    }
+}
+
+@Test func voicesTheMemoryKnowsAreNamedOnStop() async throws {
+    let spans = [SpeakerSpan(voice: "a", start: 0, end: 2), SpeakerSpan(voice: "b", start: 2, end: 8), SpeakerSpan(voice: "a", start: 9, end: 15)]
+    let voices = FakeVoices()
+    let (transcript, _) = try await sessionWithSpeakers(FakeSpeakers(spans: ["them.m4a": spans], prints: ["a": [1, 0], "b": [0, 1]]), voices: voices)
+    #expect(voices.asked == ["Them 1": [1, 0], "Them 2": [0, 1]])
+    #expect(transcript.contains("[00:05] Them 1: Move it up.\n[00:07] Dana (Them 2): Leave it there."))
+    #expect(transcript.contains("- Named by voice: Them 2 is Dana."))
+}
+
 /// A call whose far side starts 5 s in and carries one line shared by two people.
-private func sessionWithSpeakers(_ detector: FakeSpeakers) async throws -> (String, SessionState) {
+private func sessionWithSpeakers(_ detector: FakeSpeakers, voices: FakeVoices? = nil) async throws -> (String, SessionState) {
     let root = try tempRoot()
     let them = PushSource(); let engine = PushEngine()
     let controller = SessionController(sources: [.them: them], engine: engine, trackWriter: FakeTracks(),
                                        shotSource: FakeShots(), speakerDetector: detector, speakerTimeout: .milliseconds(300),
+                                       voiceMemory: voices,
                                        now: { Date(timeIntervalSince1970: 0) }, hostNow: { 0 }, secondsPerHostTick: 0.001)
     let folder = try await controller.start(config: config(root: root))
     them.continuation?.yield(chunk(.them, hostTime: 5_000, level: 0.1))

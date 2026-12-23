@@ -2,7 +2,7 @@
 
 ## Recording
 
-Recording and live transcription run on the Mac. The app has no direct upload client or analytics service. macOS may download Apple Speech assets when first needed. Turning on speaker detection downloads a model from Hugging Face, which sees an ordinary download request and no session content. Detection runs on the Mac. It compares voices within one recording, and the measurements it uses are discarded when it finishes; only the speaker numbers are saved. Gap recovery re-reads temporary WAV extracts on the Mac, with the system recognizer or a locally installed Whisper, and removes them when it finishes normally. Speaker detection works from an uncompressed copy of the audio in the Mac's temporary folder, and removes it the same way. A crash or force-quit can leave these behind; the app deletes them at launch once they are a day old.
+Recording and live transcription run on the Mac. The app has no direct upload client or analytics service. macOS may download Apple Speech assets when first needed. Turning on speaker detection downloads a model from Hugging Face, which sees an ordinary download request and no session content. Detection runs on the Mac. It compares voices within one recording, and the measurements it uses are discarded when it finishes; only the speaker numbers are saved, unless **Remember voices I name** is on. Gap recovery re-reads temporary WAV extracts on the Mac, with the system recognizer or a locally installed Whisper, and removes them when it finishes normally. Speaker detection works from an uncompressed copy of the audio in the Mac's temporary folder, and removes it the same way. A crash or force-quit can leave these behind; the app deletes them at launch once they are a day old.
 
 A session stores microphone/system audio, transcript text, copied images, vocabulary and metadata such as input-device name and identifier, timestamps and stop reason. A renamed session also has a local `session-label.json` display name. The default root is `~/FeedbackSessions`; a custom location might itself be synced or shared by another application.
 
@@ -13,6 +13,8 @@ The app remembers previously selected recording locations so its recent-recordin
 Files use ordinary filesystem permissions, without an application-level encryption layer or automatic retention cleanup. Delete sessions when no longer needed and account for any backups or synced copies. Crash recovery retains WAV audio. A failed transcription or write can leave incomplete output.
 
 Suggesting speaker names reads the calendar events that overlap one recording, only when you ask, and keeps nothing but the names you save. Those names go into the transcript, so they reach whatever reads it, including a coding agent.
+
+**Remember voices I name** is off by default. While on, it keeps voiceprints in `~/Library/Application Support/FeedbackRecorder/voices.json`: up to five for each person you have named, and one for every speaker in the last 20 recordings, named or not, so that a name given later has a voice to go with. A voiceprint is biometric data, and storing one may need the person's consent where you or they live. The file is readable only by your account, is left out of backups, and never goes into a session folder. Clearing a name you gave in one of the last 20 recordings removes that recording's voiceprint from the person; for older ones, use Forget. Forget removes all of one person's voiceprints, including unnamed ones that match them; turning the setting off deletes the file.
 
 ## Coding-agent handoff
 

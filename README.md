@@ -105,6 +105,8 @@ A number means "the same voice", not a verified identity, and can be wrong when 
 
 **Recent recordings… → Name Speakers…** puts names to the labels of a finished recording: `Them 2:` becomes `Dana (Them 2):` throughout the transcript. It shows something each voice said, to recognise them by. **Suggest from Calendar** offers the guests of the event you recorded, and asks for calendar access the first time. Naming works without speaker detection too, for a side that is one person.
 
+**Settings → Recording → Remember voices I name** carries names over to later recordings. It is off by default because it stores a voiceprint of each speaker on the Mac, which some places only allow with that person's consent. A name given this way is listed as unconfirmed at the top of the transcript until you save names for that recording. A voice that is not a clear match keeps its number. If someone stops being recognised after you correct a name, the old name is probably still on file: choose **Forget** next to it in Settings.
+
 To try it on audio you already have, pass one file for a room or two for the sides of a call:
 
 ```sh
@@ -161,6 +163,7 @@ The folder picker verifies write access before saving your choice. A changed loc
 | Silence auto-stop | 10 minutes | Stop after prolonged silence |
 | One-sided silence warning | 3 minutes | Warn about a missing side of a call, a far side that goes quiet, or a microphone that stops hearing even the room. Once you have been heard on the current microphone, listening without speaking does not warn |
 | Tell speakers apart | Off | Number the voices on each side after stopping |
+| Remember voices I name | Off | Store voiceprints to name the same people in later recordings |
 | Recordings folder | `~/FeedbackSessions` | Folder where new sessions are saved |
 | Copy command on stop | On | Replace the clipboard with the selected agent’s feedback command |
 
