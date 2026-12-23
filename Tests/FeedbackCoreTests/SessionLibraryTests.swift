@@ -63,10 +63,14 @@ private func savedSession(root: URL, at seconds: TimeInterval) throws -> Session
       * [ ] 3. Add the supplier column
     - [?] 4. Clarify the sort order
     - [-] 5. Rename the page — decided against
+    - [] 6. Typed by hand
+    - [  ] 7. Also typed by hand
+    - [x ] 8. Done by hand
     - [link](shots/001.png) is not an item, and neither is [ ] this.
+    - [TBD] nor is this
     """)
-    #expect(items == FeedbackProgress(done: 2, open: 1, questions: 1, coveredThrough: 1865))
-    #expect(items.summary == "2 of 4 done" && !items.isFinished)
+    #expect(items == FeedbackProgress(done: 3, open: 3, questions: 1, coveredThrough: 1865))
+    #expect(items.summary == "3 of 7 done" && !items.isFinished)
     #expect(FeedbackProgress(done: 3, questions: 1).summary == "1 question left")
     #expect(FeedbackProgress(done: 3).summary == "Done")
     // The skill ran and found nothing to do. That is finished, not untouched.
@@ -119,6 +123,18 @@ private func savedSession(root: URL, at seconds: TimeInterval) throws -> Session
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: written)], ofItemAtPath: folder.meetingNotesURL.path)
         let session = try #require(SessionLibrary.load(roots: [root]).sessions.first)
         #expect(session.reviewSummary == summary && session.needsReview == (written < 1060))
+    }
+}
+
+/// Notes can be read from the transcript during the meeting and saved just after it ends.
+@Test func notesSayHowFarTheyGo() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("fr-covered-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = try savedSession(root: root, at: 1000)
+    try Data("[00:10] Them: Hello.\n[50:00] Me: And one more thing.\n".utf8).write(to: folder.transcriptURL)
+    for (covered, summary) in [("40:00", "Partial notes"), ("50:00", "Notes written")] {
+        try Data("# Notes\n\n<!-- covered-through: [\(covered)] -->\n".utf8).write(to: folder.meetingNotesURL)
+        #expect(try #require(SessionLibrary.load(roots: [root]).sessions.first).reviewSummary == summary)
     }
 }
 

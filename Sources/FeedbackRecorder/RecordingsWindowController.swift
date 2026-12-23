@@ -108,18 +108,25 @@ final class RecordingsModel: ObservableObject {
         guard let naming else { return }
         let start = naming.state.startedAt
         do {
-            suggestions = try await CalendarNames.invited(from: start, to: start.addingTimeInterval(Double(naming.state.durationSeconds)))
-            namingError = nil
-        } catch { namingError = error.localizedDescription }
+            let invited = try await CalendarNames.invited(from: start, to: start.addingTimeInterval(Double(naming.state.durationSeconds)))
+            // Asking for access can take long enough to move on to another recording.
+            guard self.naming?.id == naming.id else { return }
+            suggestions = invited; namingError = nil
+        } catch {
+            guard self.naming?.id == naming.id else { return }
+            namingError = error.localizedDescription
+        }
     }
     func saveSpeakerNames() {
         guard let session = naming else { return }
         do {
             try SessionLibrary.nameSpeakers(session.folder, speakerNames)
             Task { await reload() }
-            let names = speakerNames
+            let before = Dictionary(uniqueKeysWithValues: speakers.map { ($0.label, $0.name) })
+            let changed = speakerNames.filter { SpeakerNames.clean($0.value) != before[$0.key] ?? nil }
+            let kept = speakerNames.filter { changed[$0.key] == nil }
             Task {
-                do { try await VoiceMemoryStore.shared.learn(names, in: session.folder) }
+                do { try await VoiceMemoryStore.shared.learn(changed, confirming: kept, in: session.folder) }
                 catch { self.error = "The names were saved, but the voices could not be remembered: \(error.localizedDescription)" }
             }
             naming = nil
@@ -256,7 +263,7 @@ struct RecordingsView: View {
                 }
             }.padding(24).frame(width: 400)
         }
-        .alert("Couldn’t open this recording", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+        .alert("There’s a problem with this recording", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
     }

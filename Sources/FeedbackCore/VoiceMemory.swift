@@ -59,7 +59,11 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
     /// filed under that name only, so changing a name moves it and clearing one removes it. A new name
     /// takes other recordings of the same voice along, which were filed under the old one. A merely
     /// similar voice stays: it may be the person this one was mistaken for.
-    public mutating func learn(_ names: [String: String], session: String) {
+    ///
+    /// `confirming` holds the names that were already there and were left as they are. They add to what
+    /// is known about a person and never move or bring back anything: an old transcript can still show a
+    /// name that has been corrected or forgotten since.
+    public mutating func learn(_ names: [String: String], confirming: [String: String] = [:], session: String) {
         guard let heard = unnamed.lastIndex(where: { $0.session == session }) else { return }
         for (label, name) in names.sorted(by: { $0.key < $1.key }) {
             guard let print = unnamed[heard].prints[label] else { continue }
@@ -78,9 +82,20 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
             if !voices.contains(where: { $0.name == name }) { voices.append(Voice(name: name, prints: [])) }
             let index = voices.firstIndex { $0.name == name }!
             voices[index].prints.removeAll { $0 == print }
-            voices[index].prints += moved + [print]
-            voices[index].prints.removeFirst(max(0, voices[index].prints.count - Self.printsPerVoice))
+            file(moved + [print], at: index)
         }
+        for (label, name) in confirming.sorted(by: { $0.key < $1.key }) {
+            guard let print = unnamed[heard].prints[label], let name = SpeakerNames.clean(name),
+                  let index = voices.firstIndex(where: { $0.name == name }),
+                  !voices.contains(where: { $0.name != name && $0.prints.contains(print) }) else { continue }
+            unnamed[heard].names[label] = name
+            if !voices[index].prints.contains(print) { file([print], at: index) }
+        }
+    }
+
+    private mutating func file(_ prints: [[Float]], at index: Int) {
+        voices[index].prints += prints
+        voices[index].prints.removeFirst(max(0, voices[index].prints.count - Self.printsPerVoice))
     }
 
     /// Removes a person, including where they were heard in recent recordings, named or not.

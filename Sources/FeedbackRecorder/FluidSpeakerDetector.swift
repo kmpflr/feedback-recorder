@@ -17,6 +17,13 @@ struct FluidSpeakerDetector: SpeakerDetecting {
         OfflineDiarizerConfig(segmentationStepRatio: 0.1, minSegmentDuration: 0, exclusiveSegments: true)
     }
 
+    static var isDownloaded: Bool {
+        let folder = modelsURL.appendingPathComponent(Repo.diarizer.folderName, isDirectory: true)
+        return ModelNames.OfflineDiarizer.requiredModels.allSatisfy {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path)
+        }
+    }
+
     /// Downloads the model when it is missing, and loads it either way.
     static func prepare() async throws {
         try await OfflineDiarizerManager(config: config).prepareModels(directory: modelsURL)
