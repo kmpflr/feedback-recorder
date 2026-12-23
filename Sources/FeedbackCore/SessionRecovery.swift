@@ -1,14 +1,15 @@
 import Foundation
 
 public enum SessionRecovery {
-    /// Marks every session still `recording` as stopped with reason `crash`. Returns the folders touched.
+    /// Marks every session still `recording` as stopped with reason `crash`, or with its own reason and
+    /// time when it had ended and only its transcript was being finished. Returns the folders touched.
     public static func recoverOrphans(root: URL, now: Date = Date(), fileManager: FileManager = .default) throws -> [URL] {
         var touched: [URL] = []
         for folder in sessionFolders(root: root, fileManager: fileManager) {
             guard let data = try? Data(contentsOf: folder.stateURL),
                   var state = try? SessionState.decoder.decode(SessionState.self, from: data),
                   state.state == .recording else { continue }
-            state.stop(reason: .crash, at: now)
+            if state.stoppedAt == nil { state.stop(reason: .crash, at: now) } else { state.state = .stopped }
             try SessionState.encoder.encode(state).write(to: folder.stateURL, options: .atomic)
             touched.append(folder.url)
         }

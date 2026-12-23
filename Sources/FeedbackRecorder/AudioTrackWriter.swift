@@ -53,11 +53,15 @@ final class AudioTrackWriter: TrackWriting, @unchecked Sendable {
         }
         var firstError: Error?
         for (_, wav) in pending {
-            do {
-                let m4a = wav.deletingPathExtension().appendingPathExtension("m4a")
-                try Self.transcode(wav: wav, to: m4a)
-                try FileManager.default.removeItem(at: wav)
-            } catch {
+            let m4a = wav.deletingPathExtension().appendingPathExtension("m4a")
+            do { try Self.transcode(wav: wav, to: m4a) }
+            catch {
+                try? FileManager.default.removeItem(at: m4a)      // part of a track, beside the whole one
+                if firstError == nil { firstError = error }
+                continue
+            }
+            do { try FileManager.default.removeItem(at: wav) }
+            catch {
                 if firstError == nil { firstError = error }
             }
         }

@@ -83,11 +83,16 @@ public struct SessionConfig: Sendable {
     public var engineInfo: EngineInfo
     public var appVersion: String
     public var timeZone: TimeZone
+    /// The audio comes from files, faster than the transcriber can answer, so its being behind says
+    /// nothing about lost speech.
+    public var isReplay: Bool
     public init(root: URL, mode: SessionMode, input: InputDevice, locale: String, vocabulary: [String],
                 vocabularyFileURL: URL?, silencePeriod: TimeInterval?, asymmetryPeriod: TimeInterval? = nil,
-                engineInfo: EngineInfo, appVersion: String, timeZone: TimeZone = .current) {
+                engineInfo: EngineInfo, appVersion: String, timeZone: TimeZone = .current,
+                isReplay: Bool = false) {
         self.root = root; self.mode = mode; self.input = input; self.locale = locale; self.vocabulary = vocabulary
         self.vocabularyFileURL = vocabularyFileURL; self.silencePeriod = silencePeriod; self.asymmetryPeriod = asymmetryPeriod
         self.engineInfo = engineInfo; self.appVersion = appVersion; self.timeZone = timeZone
+        self.isReplay = isReplay
     }
 }

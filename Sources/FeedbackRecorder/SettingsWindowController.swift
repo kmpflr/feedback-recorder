@@ -73,6 +73,7 @@ struct RecorderSettingsView: View {
     @AppStorage(Settings.Key.showLevelMeters, store: Settings.defaults) private var meters = true
     @AppStorage(Settings.Key.feedbackAgent, store: Settings.defaults) private var agent = FeedbackAgent.claudeCode.rawValue
     @AppStorage(Settings.Key.copyCommandOnStop, store: Settings.defaults) private var autoCopy = true
+    @AppStorage(Settings.Key.detectSpeakers, store: Settings.defaults) private var detectSpeakers = false
     @StateObject private var presentation = SettingsPresentation()
 
     private var folderURL: URL { URL(fileURLWithPath: sessionPath, isDirectory: true) }
@@ -109,6 +110,7 @@ struct RecorderSettingsView: View {
                     menuBarSection
                 } else if presentation.section == "Recording" {
                     recordingSection
+                    speakerSection
                 } else {
                     accessSection
                 }
@@ -181,6 +183,28 @@ struct RecorderSettingsView: View {
             Text("Recording defaults")
         } footer: {
             Text("These changes apply to the next recording. Choose or switch your microphone from the menu bar’s Input menu.")
+        }
+    }
+
+    private var speakerSection: some View {
+        Section {
+            Toggle("Tell speakers apart", isOn: $detectSpeakers)
+                .onChange(of: detectSpeakers) { _, on in if on { Task { await model.prepareSpeakerModel() } } }
+            if detectSpeakers {
+                switch model.speakerModel {
+                case .unknown: EmptyView()
+                case .preparing:
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Downloading the speaker model…") }
+                case .ready: LabeledContent("Speaker model", value: "Ready")
+                case .failed(let why):
+                    Text("The speaker model could not be prepared: \(why)").font(.callout).foregroundStyle(.red)
+                    Button("Try Again") { Task { await model.prepareSpeakerModel() } }
+                }
+            }
+        } header: {
+            Text("Speakers")
+        } footer: {
+            Text("After you stop, voices on each side are numbered, such as Them 1 and Them 2. Runs on this Mac and adds a short wait. Turning it on downloads a model of about 20 MB from Hugging Face.")
         }
     }
 

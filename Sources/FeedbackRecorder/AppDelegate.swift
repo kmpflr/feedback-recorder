@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Settings.registerDefaults()
         Notifier.requestAuthorization()
+        Task.detached(priority: .utility) { TemporaryFiles.removeAbandoned() }
         status = StatusItemController()
         status.hotkeyLabel = HotkeyController.describe(keyCode: Settings.hotkeyKeyCode, modifiers: Settings.hotkeyModifiers, displayKey: Settings.hotkeyDisplayKey)
         controller = SessionController(
@@ -175,7 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .recording:
                 status.setStopping()
                 await controller.stop(reason: .user)
-            case .starting, .stopping: break
+            case .starting: break
+            case .stopping:
+                Notifier.post(title: "Still finishing the last recording", body: "Start the next one as soon as the menu bar icon is back to idle.")
             }
         }
     }
@@ -247,7 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await self?.controller.addNote(note) }
         }
         let session = SessionController(sources: sources, engine: engine, trackWriter: AudioTrackWriter(), shotSource: shots,
-                                        backfill: WhisperBackfill(localeIdentifier: Settings.localeIdentifier))
+                                        backfill: WhisperBackfill(localeIdentifier: Settings.localeIdentifier),
+                                        speakerDetector: Settings.detectSpeakers ? FluidSpeakerDetector() : nil)
         controller = session
         await session.setOnStopped { [weak self, weak session] folder, reason in
             Task { @MainActor in

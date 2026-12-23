@@ -24,7 +24,7 @@ public struct SessionCounts: Codable, Sendable, Equatable {
 
 public struct SessionState: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
-        case version, state, startedAt, stoppedAt, stopReason, mode, input, systemAudio, heard, engine, counts, durationSeconds, appVersion
+        case version, state, startedAt, stoppedAt, stopReason, mode, input, systemAudio, heard, speakers, engine, counts, durationSeconds, appVersion
     }
 
     public var version = 1
@@ -39,6 +39,8 @@ public struct SessionState: Codable, Sendable, Equatable {
     /// this records what came down it, so a call that only ever captured one of its two sides is
     /// visible to whoever opens the folder later.
     public var heard: [Channel] = []
+    /// Voices found on each side, by channel. Absent when speaker detection did not run.
+    public var speakers: [String: Int]?
     public var engine: EngineInfo
     public var counts = SessionCounts()
     public var durationSeconds = 0
@@ -49,9 +51,10 @@ public struct SessionState: Codable, Sendable, Equatable {
         self.systemAudio = systemAudio; self.engine = engine; self.appVersion = appVersion
     }
 
-    public mutating func stop(reason: StopReason, at date: Date) {
+    /// `duration` is the length of what was recorded, when that is not the time since the start.
+    public mutating func stop(reason: StopReason, at date: Date, duration: TimeInterval? = nil) {
         state = .stopped; stopReason = reason; stoppedAt = date
-        durationSeconds = Int(date.timeIntervalSince(startedAt).rounded())
+        durationSeconds = Int((duration ?? date.timeIntervalSince(startedAt)).rounded())
     }
 
     public static var encoder: JSONEncoder {
@@ -77,6 +80,7 @@ extension SessionState {
         try c.encode(input, forKey: .input)
         try c.encode(systemAudio, forKey: .systemAudio)
         try c.encode(heard, forKey: .heard)
+        try c.encodeIfPresent(speakers, forKey: .speakers)
         try c.encode(engine, forKey: .engine)
         try c.encode(counts, forKey: .counts)
         try c.encode(durationSeconds, forKey: .durationSeconds)

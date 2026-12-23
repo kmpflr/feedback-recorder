@@ -20,6 +20,7 @@ cp .build/release/FeedbackRecorder "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
 cp Resources/vocab.example.txt "$APP/Contents/Resources/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 codesign --force --sign "$IDENTITY" --identifier local.feedback-recorder "$APP"
 codesign --verify --verbose=2 "$APP"
 # Ask the running app to finish its session before replacing any installed/built bundle.

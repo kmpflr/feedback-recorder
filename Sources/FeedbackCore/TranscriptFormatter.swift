@@ -19,6 +19,10 @@ public enum TranscriptFormatter {
             "- Input: \(header.inputName)",
             "- Started: \(header.startedText)",
         ]
+        let hasSpeakers = events.contains { if case .turn(let s) = $0 { s.speaker != nil } else { false } }
+        if hasSpeakers {
+            lines.append("- Speakers: numbered per side by voice, automatically; ? marks a line too short to be sure of; Echo is the far side heard again through the microphone")
+        }
         let merged = mergedLines(events, micCarriedTheCall: micCarriedTheCall)
         if !merged.isEmpty {
             lines.append("")  // blank line before events
@@ -44,6 +48,11 @@ public enum TranscriptFormatter {
         micCarriedTheCall && channel == .me ? Channel.room.label : channel.label
     }
 
+    /// " 2", or " 2?" when the voice was too brief to be sure of.
+    static func speakerSuffix(_ speaker: SpeakerLabel?) -> String {
+        speaker.map { " \($0.number)\($0.certain ? "" : "?")" } ?? ""
+    }
+
     /// Time-ordered lines with the same-speaker merge rule applied.
     static func mergedLines(_ events: [TranscriptEvent], micCarriedTheCall: Bool = false) -> [String] {
         // `sorted(by:)` makes no stability guarantee, so events sharing a timestamp could swap
@@ -56,7 +65,7 @@ public enum TranscriptFormatter {
         var pending: TranscriptSegment?
         func flush() {
             if let p = pending {
-                let side = label(p.channel, micCarriedTheCall: micCarriedTheCall)
+                let side = p.speaker == .echo ? "Echo" : label(p.channel, micCarriedTheCall: micCarriedTheCall) + speakerSuffix(p.speaker)
                 out.append("[\(Timestamp.format(p.start))] \(side): \(singleLine(p.text))")
             }
             pending = nil
@@ -64,7 +73,7 @@ public enum TranscriptFormatter {
         for event in sorted {
             switch event {
             case .turn(let seg):
-                if var p = pending, p.channel == seg.channel,
+                if var p = pending, p.channel == seg.channel, p.speaker == seg.speaker,
                    seg.start - p.end < mergeGap,
                    p.text.count + 1 + seg.text.count <= mergeMaxChars {
                     p.text += " " + seg.text; p.end = seg.end; pending = p

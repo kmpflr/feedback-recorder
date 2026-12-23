@@ -8,6 +8,11 @@ public struct SessionFolder: Sendable, Equatable {
     public var stateURL: URL { url.appendingPathComponent("session.json") }
     public var shotsURL: URL { url.appendingPathComponent("shots", isDirectory: true) }
     public var audioURL: URL { url.appendingPathComponent("audio", isDirectory: true) }
+    /// The finished track of one side: the AAC file, or the WAV when converting it failed.
+    public func track(for channel: Channel) -> URL {
+        let aac = audioURL.appendingPathComponent("\(channel.rawValue).m4a"), wav = audioURL.appendingPathComponent("\(channel.rawValue).wav")
+        return !FileManager.default.fileExists(atPath: aac.path) && FileManager.default.fileExists(atPath: wav.path) ? wav : aac
+    }
     public var vocabURL: URL { url.appendingPathComponent("vocab.txt") }
     /// Kept for callers using the original Claude Code integration.
     public var feedbackCommand: String { feedbackCommand(for: .claudeCode) }

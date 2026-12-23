@@ -12,8 +12,14 @@ public struct TranscriptSegment: Sendable, Equatable {
     public var start: TimeInterval   // seconds from session start
     public var end: TimeInterval
     public var text: String
-    public init(channel: Channel, start: TimeInterval, end: TimeInterval, text: String) {
+    /// Per-word times when the engine reports them; empty otherwise.
+    public var words: [SpokenWord]
+    /// Set only when more than one voice was found on this side.
+    public var speaker: SpeakerLabel?
+    public init(channel: Channel, start: TimeInterval, end: TimeInterval, text: String,
+                words: [SpokenWord] = [], speaker: SpeakerLabel? = nil) {
         self.channel = channel; self.start = start; self.end = end; self.text = text
+        self.words = words; self.speaker = speaker
     }
 }
 

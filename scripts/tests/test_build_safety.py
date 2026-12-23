@@ -18,6 +18,7 @@ class BuildSafetyTests(unittest.TestCase):
             (root / 'Resources').mkdir()
             for name in ('Info.plist', 'vocab.example.txt', 'AppIcon.icns'):
                 (root / 'Resources' / name).write_text('fixture')
+            (root / 'THIRD_PARTY_NOTICES.md').write_text('fixture')
             (root / '.build/release').mkdir(parents=True)
             (root / '.build/release/FeedbackRecorder').write_text('new binary')
             (root / 'FeedbackRecorder.app').mkdir()
