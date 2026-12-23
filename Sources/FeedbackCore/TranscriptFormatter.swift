@@ -9,7 +9,10 @@ public enum TranscriptFormatter {
     /// party's. Labelling those lines "Me" asserts a speaker the recording cannot support, so they
     /// are labelled "Room" — the same thing this codebase already means by a single microphone
     /// carrying a whole conversation, and the cue for a reader to take the speaker from the words.
-    public static func render(header: SessionHeader, events: [TranscriptEvent], micCarriedTheCall: Bool = false) -> String {
+    ///
+    /// `names` are people recognised by voice, by label.
+    public static func render(header: SessionHeader, events: [TranscriptEvent], micCarriedTheCall: Bool = false,
+                              names: [String: String] = [:]) -> String {
         let mode = micCarriedTheCall
             ? "call (Room = microphone, carrying both sides; the far side never reached this Mac)"
             : header.mode.transcriptDescription
@@ -23,7 +26,11 @@ public enum TranscriptFormatter {
         if hasSpeakers {
             lines.append("- Speakers: numbered per side by voice, automatically; ? marks a line too short to be sure of; Echo is the far side heard again through the microphone")
         }
-        let merged = mergedLines(events, micCarriedTheCall: micCarriedTheCall)
+        if !names.isEmpty {
+            let list = names.sorted { $0.key < $1.key }.map { "\($0.key) is \($0.value)" }.joined(separator: ", ")
+            lines.append("\(SpeakerNames.recognisedPrefix)\(list). Not confirmed by anyone")
+        }
+        let merged = mergedLines(events, micCarriedTheCall: micCarriedTheCall, names: names)
         if !merged.isEmpty {
             lines.append("")  // blank line before events
             lines.append(contentsOf: merged)
@@ -54,7 +61,7 @@ public enum TranscriptFormatter {
     }
 
     /// Time-ordered lines with the same-speaker merge rule applied.
-    static func mergedLines(_ events: [TranscriptEvent], micCarriedTheCall: Bool = false) -> [String] {
+    static func mergedLines(_ events: [TranscriptEvent], micCarriedTheCall: Bool = false, names: [String: String] = [:]) -> [String] {
         // `sorted(by:)` makes no stability guarantee, so events sharing a timestamp could swap
         // places between renders and rewrite a line the reader has already seen. Breaking ties on
         // the insertion index pins them: every render of the same prefix produces the same lines.
@@ -65,8 +72,10 @@ public enum TranscriptFormatter {
         var pending: TranscriptSegment?
         func flush() {
             if let p = pending {
-                let side = p.speaker == .echo ? "Echo" : label(p.channel, micCarriedTheCall: micCarriedTheCall) + speakerSuffix(p.speaker)
-                out.append("[\(Timestamp.format(p.start))] \(side): \(singleLine(p.text))")
+                let side = label(p.channel, micCarriedTheCall: micCarriedTheCall)
+                let name = names[side + (p.speaker.map { " \($0.number)" } ?? "")]
+                let who = p.speaker == .echo ? "Echo" : SpeakerNames.labelled(side + speakerSuffix(p.speaker), name: name)
+                out.append("[\(Timestamp.format(p.start))] \(who): \(singleLine(p.text))")
             }
             pending = nil
         }

@@ -21,6 +21,7 @@ enum Settings {
         static let feedbackAgent = "feedbackAgent"
         static let copyCommandOnStop = "copyCommandOnStop"
         static let detectSpeakers = "detectSpeakers"
+        static let rememberVoices = "rememberVoices"
         static let whisperExecutable = "whisperExecutable"
         static let whisperModel = "whisperModel"
         static let hotkeyKeyCode = "hotkeyKeyCode"
@@ -41,6 +42,7 @@ enum Settings {
             Key.feedbackAgent: FeedbackAgent.claudeCode.rawValue,
             Key.copyCommandOnStop: true,
             Key.detectSpeakers: false,
+            Key.rememberVoices: false,
             Key.hotkeyKeyCode: Int(kVK_ANSI_R),
             Key.hotkeyModifiers: Int(controlKey | optionKey | cmdKey),
             Key.markKeyCode: Int(kVK_ANSI_M),
@@ -82,6 +84,8 @@ enum Settings {
     }
     /// Off until chosen: turning it on is what downloads the model.
     static var detectSpeakers: Bool { defaults.bool(forKey: Key.detectSpeakers) }
+    /// Off until chosen: it is what lets voiceprints be stored.
+    static var rememberVoices: Bool { defaults.bool(forKey: Key.rememberVoices) }
     static var silenceMinutes: Int {
         get { defaults.integer(forKey: Key.silenceMinutes) }
         set { defaults.set(newValue, forKey: Key.silenceMinutes) }

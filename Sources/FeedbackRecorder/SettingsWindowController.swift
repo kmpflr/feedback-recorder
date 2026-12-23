@@ -74,6 +74,7 @@ struct RecorderSettingsView: View {
     @AppStorage(Settings.Key.feedbackAgent, store: Settings.defaults) private var agent = FeedbackAgent.claudeCode.rawValue
     @AppStorage(Settings.Key.copyCommandOnStop, store: Settings.defaults) private var autoCopy = true
     @AppStorage(Settings.Key.detectSpeakers, store: Settings.defaults) private var detectSpeakers = false
+    @AppStorage(Settings.Key.rememberVoices, store: Settings.defaults) private var rememberVoices = false
     @StateObject private var presentation = SettingsPresentation()
 
     private var folderURL: URL { URL(fileURLWithPath: sessionPath, isDirectory: true) }
@@ -111,12 +112,16 @@ struct RecorderSettingsView: View {
                 } else if presentation.section == "Recording" {
                     recordingSection
                     speakerSection
+                    // While voices are stored, so is the way to delete them.
+                    if detectSpeakers || rememberVoices || model.voicesError != nil { voiceSection }
                 } else {
                     accessSection
                 }
             }
             .formStyle(.grouped)
             .onChange(of: meters) { _, _ in model.onMetersChanged() }
+            // Not on the toggle, which can go off the screen with this very change and miss it.
+            .onChange(of: rememberVoices) { _, on in if !on { Task { await model.forgetVoice(nil) } } }
             .task { await model.refreshPassiveStatus() }
         }
         .frame(minWidth: 560, minHeight: 640)
@@ -206,6 +211,21 @@ struct RecorderSettingsView: View {
         } footer: {
             Text("After you stop, voices on each side are numbered, such as Them 1 and Them 2. Runs on this Mac and adds a short wait. Turning it on downloads a model of about 20 MB from Hugging Face.")
         }
+    }
+
+    private var voiceSection: some View {
+        Section {
+            Toggle("Remember voices I name", isOn: $rememberVoices)
+            if rememberVoices {
+                ForEach(model.rememberedVoices, id: \.self) { name in
+                    HStack { Text(name); Spacer(); Button("Forget") { Task { await model.forgetVoice(name) } } }
+                }
+            }
+            if let message = model.voicesError { Text(message).font(.callout).foregroundStyle(.red) }
+        } footer: {
+            Text("Names people you have named in Recent recordings when they speak in later ones. Stores a voiceprint of each speaker on this Mac, which some places only allow with that person’s consent. Turning this off deletes them all.")
+        }
+        .task { await model.refreshVoices() }
     }
 
     private var handoffSection: some View {

@@ -100,7 +100,7 @@ public struct SpeakerAttribution: Sendable {
     private let hasEcho: Bool
 
     /// The voice behind each number, in order.
-    private let voices: [String]
+    let voices: [String]
 
     /// `echoes` are voices whose lines are labelled Echo. `ignoring` are voices that are not people
     /// but whose turns may hold someone's words; those go to the nearest person.

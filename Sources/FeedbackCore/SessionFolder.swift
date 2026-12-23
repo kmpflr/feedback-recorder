@@ -4,6 +4,9 @@ public struct SessionFolder: Sendable, Equatable {
     public let url: URL
     public init(url: URL) { self.url = url }
 
+    /// The same for every way of reaching this folder, such as through a link to its disk.
+    public var realPath: String { url.resolvingSymlinksInPath().standardizedFileURL.path }
+
     public var transcriptURL: URL { url.appendingPathComponent("transcript.md") }
     public var stateURL: URL { url.appendingPathComponent("session.json") }
     public var shotsURL: URL { url.appendingPathComponent("shots", isDirectory: true) }

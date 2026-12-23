@@ -50,6 +50,17 @@ final class SettingsPanelModel: ObservableObject {
         catch { speakerModel = .failed(error.localizedDescription) }
     }
 
+    @Published var rememberedVoices: [String] = []
+    @Published var voicesError: String?
+    func refreshVoices() async { rememberedVoices = await VoiceMemoryStore.shared.known() }
+    func forgetVoice(_ name: String?) async {
+        do {
+            if let name { try await VoiceMemoryStore.shared.forget(name) } else { try await VoiceMemoryStore.shared.forgetEverything() }
+            voicesError = nil
+        } catch { voicesError = "The stored voices could not be deleted: \(error.localizedDescription)" }
+        await refreshVoices()
+    }
+
     func refreshPassiveStatus() async {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: microphoneStatus = "Allowed"

@@ -7,6 +7,7 @@ public actor SessionWriter {
     private var state: SessionState
     private var events: [TranscriptEvent] = []
     private var micCarriedTheCall = false
+    private var names: [String: String] = [:]
     private let debounce: Duration
     private let onError: @Sendable (String) -> Void
     private var flushTask: Task<Void, Never>?
@@ -51,8 +52,9 @@ public actor SessionWriter {
     }
 
     /// Splits and labels the lines of each side by the voices found on it, and records how many
-    /// there were. A side with one voice is left as it is.
-    public func attributeSpeakers(_ spans: [Channel: [SpeakerSpan]]) {
+    /// there were. A side with one voice is left as it is. Returns the voice behind each label.
+    @discardableResult
+    public func attributeSpeakers(_ spans: [Channel: [SpeakerSpan]]) -> [String: (channel: Channel, voice: String)] {
         let attributions = SpeakerAttribution.attributions(spans: spans, lines: events.compactMap {
             if case .turn(let segment) = $0 { segment } else { nil }
         })
@@ -61,6 +63,20 @@ public actor SessionWriter {
             return attribution.split(segment).map(TranscriptEvent.turn)
         }
         state.speakers = Dictionary(uniqueKeysWithValues: attributions.map { ($0.key.rawValue, $0.value.speakerCount) })
+        scheduleFlush()
+        var labels: [String: (channel: Channel, voice: String)] = [:]
+        for (channel, attribution) in attributions {
+            let side = TranscriptFormatter.label(channel, micCarriedTheCall: micCarriedTheCall)
+            for (index, voice) in attribution.voices.enumerated() {
+                labels[attribution.voices.count > 1 ? "\(side) \(index + 1)" : side] = (channel, voice)
+            }
+        }
+        return labels
+    }
+
+    /// Adds names recognised by voice, by label. The transcript says that is where they came from.
+    public func nameSpeakers(_ names: [String: String]) {
+        self.names = names
         scheduleFlush()
     }
 
@@ -79,7 +95,7 @@ public actor SessionWriter {
     }
 
     public func flush() throws {
-        let transcript = TranscriptFormatter.render(header: header, events: events, micCarriedTheCall: micCarriedTheCall)
+        let transcript = TranscriptFormatter.render(header: header, events: events, micCarriedTheCall: micCarriedTheCall, names: names)
         try Data(transcript.utf8).write(to: folder.transcriptURL, options: .atomic)
         try SessionState.encoder.encode(state).write(to: folder.stateURL, options: .atomic)
     }

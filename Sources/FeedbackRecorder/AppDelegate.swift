@@ -30,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Settings.registerDefaults()
         Notifier.requestAuthorization()
         Task.detached(priority: .utility) { TemporaryFiles.removeAbandoned() }
+        // Turning the setting off deletes the voices. This is for a deletion that was cut short.
+        if !Settings.rememberVoices { Task { try? await VoiceMemoryStore.shared.forgetEverything() } }
         status = StatusItemController()
         status.hotkeyLabel = HotkeyController.describe(keyCode: Settings.hotkeyKeyCode, modifiers: Settings.hotkeyModifiers, displayKey: Settings.hotkeyDisplayKey)
         controller = SessionController(
@@ -279,7 +281,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let session = SessionController(sources: sources, engine: engine, trackWriter: AudioTrackWriter(), shotSource: shots,
                                         backfill: AppleSpeechBackfill.preferred(localeIdentifier: Settings.localeIdentifier),
-                                        speakerDetector: Settings.detectSpeakers ? FluidSpeakerDetector() : nil)
+                                        speakerDetector: Settings.detectSpeakers ? FluidSpeakerDetector() : nil,
+                                        voiceMemory: Settings.rememberVoices ? VoiceMemoryStore.shared : nil)
         controller = session
         await session.setOnStopped { [weak self, weak session] folder, reason in
             Task { @MainActor in

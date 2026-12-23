@@ -17,6 +17,7 @@ public actor SessionController {
     private let shotSource: any ShotSource
     private let backfill: (any TranscriptBackfilling)?
     private let recoveryTimeout: Duration
+    private let voiceMemory: (any VoiceRecognizing)?
     private let speakerDetector: (any SpeakerDetecting)?
     private let speakerTimeout: Duration
     private let now: @Sendable () -> Date
@@ -70,6 +71,7 @@ public actor SessionController {
     public init(sources: [Channel: any AudioSource], engine: any TranscriptionEngine, trackWriter: any TrackWriting,
                 shotSource: any ShotSource, backfill: (any TranscriptBackfilling)? = nil, recoveryTimeout: Duration = .seconds(900),
                 speakerDetector: (any SpeakerDetecting)? = nil, speakerTimeout: Duration = .seconds(600),
+                voiceMemory: (any VoiceRecognizing)? = nil,
                 now: @escaping @Sendable () -> Date = { Date() },
                 hostNow: @escaping @Sendable () -> UInt64 = { mach_absolute_time() },
                 secondsPerHostTick: Double = ChannelClock.machSecondsPerTick(),
@@ -79,7 +81,7 @@ public actor SessionController {
                 meterInterval: Duration = .milliseconds(100)) {
         self.sources = sources; self.engine = engine; self.trackWriter = trackWriter; self.shotSource = shotSource
         self.backfill = backfill; self.recoveryTimeout = recoveryTimeout
-        self.speakerDetector = speakerDetector; self.speakerTimeout = speakerTimeout
+        self.speakerDetector = speakerDetector; self.speakerTimeout = speakerTimeout; self.voiceMemory = voiceMemory
         self.now = now; self.hostNow = hostNow; self.secondsPerHostTick = secondsPerHostTick
         self.segmentDrainTimeout = segmentDrainTimeout
         self.tickInterval = tickInterval; self.starvationTimeout = starvationTimeout
@@ -606,7 +608,13 @@ public actor SessionController {
                             end: clock.sessionTime(channel: channel, analyzerTime: span.end, isEnd: true))
             }
         }
-        await writer?.attributeSpeakers(spans)
+        guard let writer else { return }
+        let labels = await writer.attributeSpeakers(spans)
+        guard let voiceMemory else { return }
+        let prints = labels.compactMapValues { found[$0.channel]?.voiceprints[$0.voice] }
+        guard !prints.isEmpty else { return }
+        let names = await voiceMemory.names(for: prints, in: writer.folder)
+        if !names.isEmpty { await writer.nameSpeakers(names) }
     }
 
     /// Closes the dropout that began at the channel's last transcript line.

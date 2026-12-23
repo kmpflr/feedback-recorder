@@ -114,7 +114,16 @@ final class RecordingsModel: ObservableObject {
     }
     func saveSpeakerNames() {
         guard let session = naming else { return }
-        do { try SessionLibrary.nameSpeakers(session.folder, speakerNames); naming = nil; Task { await reload() } }
+        do {
+            try SessionLibrary.nameSpeakers(session.folder, speakerNames)
+            Task { await reload() }
+            let names = speakerNames
+            Task {
+                do { try await VoiceMemoryStore.shared.learn(names, in: session.folder) }
+                catch { self.error = "The names were saved, but the voices could not be remembered: \(error.localizedDescription)" }
+            }
+            naming = nil
+        }
         catch { namingError = error.localizedDescription }
     }
 
