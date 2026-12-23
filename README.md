@@ -9,6 +9,7 @@ A macOS menu bar app that turns a software review call into a timestamped transc
 - Captures microphone and system audio as separate tracks, or one microphone track in room mode.
 - Transcribes on-device with Apple's Speech framework while recording.
 - Files newly copied PNG/TIFF images alongside the transcript, with timestamps.
+- Optionally numbers the speakers on each side of a call by voice, on the Mac.
 - Shows which channels have been heard and warns about missing audio or transcription.
 - Saves plain Markdown, audio, screenshots and JSON in a session folder.
 - Includes one portable feedback skill for Codex and Claude Code. It lists proposed changes before implementing the items you select.
@@ -79,9 +80,34 @@ To try the skill without recording or sharing real conversations, invoke it on t
 | Orange | A channel needs attention; the menu and notification explain why |
 | Grey stop | Finalizing transcription and audio |
 
-A transcript line marks a channel as heard. When transcription is unavailable, several speech-shaped audio bursts can also count; a continuous chime alone does not. Call mode warns if one side remains unheard while the other has carried enough conversation. Room mode deliberately has only one channel. Channel labels describe capture sources, not verified speaker identities.
+A transcript line marks a channel as heard. When transcription is unavailable, several speech-shaped audio bursts can also count; a continuous chime alone does not. Call mode warns if one side remains unheard while the other has carried enough conversation. Room mode deliberately has only one channel.
 
 Level meters are blue for the microphone and teal for system audio, measured relative to each channel's noise floor. Orange bars indicate a channel warning.
+
+## Tell speakers apart
+
+Turn on **Settings → Recording → Tell speakers apart** to label each voice after a recording stops. The setting is off by default, because turning it on downloads a model of about 20 MB from Hugging Face. Detection then runs on the Mac.
+
+```text
+[00:12] Them 1: Can we move the export button up here?
+[00:19] Them 2: And add the date column.
+[00:23] Me: Both, sure.
+[00:24] Them 1?: Great.
+```
+
+- Voices are numbered per side, in the order they first speak. A side with one voice keeps its plain label.
+- `?` marks a line too short to be sure of, such as a one-word reply.
+- `Echo` marks the far side picked up again by the microphone, which happens on calls without headphones.
+- A voice that speaks only briefly is not given a number; its words go to the nearest speaker.
+
+A number means "the same voice", not a verified identity, and can be wrong when voices are alike or people talk over each other. A 22-minute call took a little over a minute to transcribe and label in testing. If detection fails, the transcript keeps its plain labels and a note says why.
+
+To try it on audio you already have, pass one file for a room or two for the sides of a call:
+
+```sh
+swift build -c release
+.build/release/FeedbackRecorder --replay <sessions-folder> <them-or-room audio> [<me audio>]
+```
 
 ## Session files and transcription recovery
 
@@ -96,7 +122,7 @@ session.json        capture configuration, heard channels, counts and stop reaso
 vocab.txt           vocabulary copied when the session started
 ```
 
-Audio is WAV during recording, converted to AAC after stopping. Room mode writes `audio/room.m4a`. Interrupted sessions are marked as crashed on the next launch, with WAVs retained for recovery. Failed writes can still lose data; this is not a backup system.
+Audio is WAV during recording, converted to AAC after stopping. Room mode writes `audio/room.m4a`. A session interrupted while recording is marked as crashed on the next launch, with its WAVs kept. One interrupted while its transcript is being finished keeps its real end, but can lack recovered lines and speaker labels. Failed writes can still lose data; this is not a backup system.
 
 An optional local `whisper-cli` can reread detected transcription gaps after stopping. The app does not install or download it or its model. Set explicit paths if using it:
 
@@ -112,7 +138,7 @@ Without those dependencies, a note explains that gap recovery was unavailable an
 Open **Settings…** from the menu bar for a native preferences window:
 
 - **General:** choose and open the recordings folder, select your feedback agent, control automatic clipboard copying, show or hide level meters, and change the global recording shortcut.
-- **Recording:** choose whether to include system audio, set silence auto-stop and one-sided warnings, and edit recognition vocabulary.
+- **Recording:** choose whether to include system audio, set silence auto-stop and one-sided warnings, tell speakers apart, and edit recognition vocabulary.
 - **Access:** see microphone, system-audio, speech-asset and notification status. Use **Check Again** while idle to recheck setup, or open Privacy Settings. This may prompt for access or download speech assets; it does not run session recovery.
 
 The folder picker verifies write access before saving your choice. A changed location applies to new sessions; existing recordings stay where they are. Recording defaults also apply to the next session. Changes save automatically, and the microphone remains available in the menu bar's **Input** menu for live switching.
@@ -127,6 +153,7 @@ The folder picker verifies write access before saving your choice. A changed loc
 | Level meters | On | Show per-channel input levels |
 | Silence auto-stop | 10 minutes | Stop after prolonged silence |
 | One-sided silence warning | 3 minutes | Warn about a missing or silent side of a call |
+| Tell speakers apart | Off | Number the voices on each side after stopping |
 | Recordings folder | `~/FeedbackSessions` | Folder where new sessions are saved |
 | Copy command on stop | On | Replace the clipboard with the selected agent’s feedback command |
 
@@ -154,4 +181,4 @@ AI coding assistance was used during development. This repository's examples and
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md), retaining the project's chosen license. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution terms.
+[PolyForm Noncommercial 1.0.0](LICENSE.md), retaining the project's chosen license. Speaker detection uses third-party software and a model with their own licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution terms.

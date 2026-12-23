@@ -50,9 +50,31 @@ public actor SessionWriter {
         scheduleFlush()
     }
 
-    public func stop(reason: StopReason, at date: Date) throws {
+    /// Splits and labels the lines of each side by the voices found on it, and records how many
+    /// there were. A side with one voice is left as it is.
+    public func attributeSpeakers(_ spans: [Channel: [SpeakerSpan]]) {
+        let attributions = SpeakerAttribution.attributions(spans: spans, lines: events.compactMap {
+            if case .turn(let segment) = $0 { segment } else { nil }
+        })
+        events = events.flatMap { event -> [TranscriptEvent] in
+            guard case .turn(let segment) = event, let attribution = attributions[segment.channel] else { return [event] }
+            return attribution.split(segment).map(TranscriptEvent.turn)
+        }
+        state.speakers = Dictionary(uniqueKeysWithValues: attributions.map { ($0.key.rawValue, $0.value.speakerCount) })
+        scheduleFlush()
+    }
+
+    /// Saves how and when the recording ended while its transcript is still being finished, so an
+    /// interruption from here on costs only the finishing touches (see `SessionRecovery`).
+    public func ended(reason: StopReason, at date: Date, duration: TimeInterval? = nil) throws {
+        state.stop(reason: reason, at: date, duration: duration)
+        state.state = .recording
+        try flush()
+    }
+
+    public func stop(reason: StopReason, at date: Date, duration: TimeInterval? = nil) throws {
         flushTask?.cancel(); flushTask = nil
-        state.stop(reason: reason, at: date)
+        state.stop(reason: reason, at: date, duration: duration)
         try flush()
     }
 

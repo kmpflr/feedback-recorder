@@ -14,6 +14,8 @@ final class SettingsPanelModel: ObservableObject {
     @Published var accessError: String?
     @Published var microphoneStatus = "Not checked"
     @Published var notificationStatus = "Not checked"
+    enum SpeakerModel: Equatable { case unknown, preparing, ready, failed(String) }
+    @Published var speakerModel = SpeakerModel.unknown
     let onMetersChanged: () -> Void
     let onCaptureShortcut: (Bool) -> Void
     private let changeShortcut: (RecordingShortcut, String?) throws -> String
@@ -37,6 +39,15 @@ final class SettingsPanelModel: ObservableObject {
     func restoreShortcut() {
         do { try updateShortcut(RecordingShortcut(keyCode: 15, modifiers: (1 << 8) | (1 << 11) | (1 << 12)), displayKey: "R") }
         catch { shortcutError = error.localizedDescription }
+    }
+
+    /// Fetches the speaker model when detection is turned on, so the first recording does not wait
+    /// for the download and a failure shows up here rather than in a transcript.
+    func prepareSpeakerModel() async {
+        guard speakerModel != .preparing, speakerModel != .ready else { return }
+        speakerModel = .preparing
+        do { try await FluidSpeakerDetector.prepare(); speakerModel = .ready }
+        catch { speakerModel = .failed(error.localizedDescription) }
     }
 
     func refreshPassiveStatus() async {

@@ -1,5 +1,6 @@
 import Foundation
 import AVFAudio
+import os
 
 public enum SessionError: Error { case alreadyRecording }
 
@@ -15,6 +16,8 @@ public actor SessionController {
     private let trackWriter: any TrackWriting
     private let shotSource: any ShotSource
     private let backfill: (any TranscriptBackfilling)?
+    private let speakerDetector: (any SpeakerDetecting)?
+    private let speakerTimeout: Duration
     private let now: @Sendable () -> Date
     private let hostNow: @Sendable () -> UInt64
     private let secondsPerHostTick: Double
@@ -50,6 +53,7 @@ public actor SessionController {
     private var failedTracks: Set<Channel> = []
     private var storageFailed = false
     private var activeChannels: [Channel] = []
+    private var isReplay = false
     /// Session seconds of the newest buffer seen on each channel, and the channels whose gap has
     /// already been noted. Together they make the starvation note fire once per silence.
     private var lastBufferTime: [Channel: TimeInterval] = [:]
@@ -62,6 +66,7 @@ public actor SessionController {
 
     public init(sources: [Channel: any AudioSource], engine: any TranscriptionEngine, trackWriter: any TrackWriting,
                 shotSource: any ShotSource, backfill: (any TranscriptBackfilling)? = nil,
+                speakerDetector: (any SpeakerDetecting)? = nil, speakerTimeout: Duration = .seconds(600),
                 now: @escaping @Sendable () -> Date = { Date() },
                 hostNow: @escaping @Sendable () -> UInt64 = { mach_absolute_time() },
                 secondsPerHostTick: Double = ChannelClock.machSecondsPerTick(),
@@ -70,7 +75,7 @@ public actor SessionController {
                 starvationTimeout: TimeInterval = 10,
                 meterInterval: Duration = .milliseconds(100)) {
         self.sources = sources; self.engine = engine; self.trackWriter = trackWriter; self.shotSource = shotSource
-        self.backfill = backfill
+        self.backfill = backfill; self.speakerDetector = speakerDetector; self.speakerTimeout = speakerTimeout
         self.now = now; self.hostNow = hostNow; self.secondsPerHostTick = secondsPerHostTick
         self.segmentDrainTimeout = segmentDrainTimeout
         self.tickInterval = tickInterval; self.starvationTimeout = starvationTimeout
@@ -103,6 +108,7 @@ public actor SessionController {
             channelsInDropout = []
             gaps = []
             let startedAt = now()
+            isReplay = config.isReplay
             let folder = try SessionFolder.create(root: config.root, startedAt: startedAt, timeZone: config.timeZone)
             let header = SessionHeader.make(startedAt: startedAt, mode: config.mode, inputName: config.input.name, timeZone: config.timeZone)
             let sessionState = SessionState(startedAt: startedAt, mode: config.mode, input: config.input,
@@ -193,10 +199,11 @@ public actor SessionController {
         }
     }
 
-    public func stop(reason: StopReason) async {
+    /// `length` is how much was recorded, when that is not the time since `start`: a replay.
+    public func stop(reason: StopReason, length: TimeInterval? = nil) async {
         guard case .recording(let folder) = state else { return }
         let stoppedAt = now()
-        let stoppedAtSeconds = elapsed()
+        let stoppedAtSeconds = length ?? elapsed()
         state = .stopping
         for source in sources.values { await source.stop() }
         pumps.forEach { $0.cancel() }
@@ -233,12 +240,14 @@ public actor SessionController {
         }
         segmentTask = nil
         do { try await trackWriter.finish() } catch { await noteError("audio file error: \(error.localizedDescription)") }
+        try? await writer?.ended(reason: sawError ? .error : reason, at: stoppedAt, duration: length)     // the last write reports a failure
         await recoverDroppedSpeech(folder: folder, endingAt: stoppedAtSeconds)
+        await identifySpeakers(folder: folder, endingAt: stoppedAtSeconds)
         // An error anywhere in the session outranks the reason the stop was requested for: the
         // recording is still there, but the transcript is incomplete, and `session.json` is what
         // tells the /feedback skill and the next reader that. A clean run keeps `.user`/`.silence`.
         var outcome: StopReason = sawError ? .error : reason
-        do { try await writer?.stop(reason: outcome, at: stoppedAt) }
+        do { try await writer?.stop(reason: outcome, at: stoppedAt, duration: length) }
         catch {
             outcome = .error
             onNote?("Session files could not be saved: \(error.localizedDescription)")
@@ -369,6 +378,20 @@ public actor SessionController {
         }
     }
 
+    /// The result of `work`, or `TookTooLong`. A result that arrives after the timeout is dropped:
+    /// by then the session is over and another may be recording.
+    private func finishing<T: Sendable>(within timeout: Duration, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        let outcome = OSAllocatedUnfairLock<Result<T, any Error>?>(initialState: nil)
+        let timedOut = await withinTimeout(timeout) {
+            do { let value = try await work(); outcome.withLock { $0 = .success(value) } }
+            catch { outcome.withLock { $0 = .failure(error) } }
+        }
+        guard !timedOut, let result = outcome.withLock({ $0 }) else { throw TookTooLong() }
+        return try result.get()
+    }
+
+    private struct TookTooLong: LocalizedError { var errorDescription: String? { "it took too long" } }
+
     private func handle(_ chunk: AudioChunk, targetFormat: AVAudioFormat) async {
         guard case .recording = state else { return }
         clock?.noteBuffer(channel: chunk.channel, hostTime: chunk.hostTime,
@@ -435,6 +458,11 @@ public actor SessionController {
         var aligned = segment
         aligned.start = start
         aligned.end = max(start, clock.sessionTime(channel: segment.channel, analyzerTime: segment.end, isEnd: true))
+        aligned.words = segment.words.map { word in
+            let from = clock.sessionTime(channel: segment.channel, analyzerTime: word.start)
+            return SpokenWord(text: word.text, start: from,
+                              end: max(from, clock.sessionTime(channel: segment.channel, analyzerTime: word.end, isEnd: true)))
+        }
         if channelsInDropout.remove(segment.channel) != nil {
             noteGap(channel: segment.channel, endingAt: aligned.start)
         }
@@ -469,7 +497,8 @@ public actor SessionController {
     /// note the caller has already written in its own words — starvation and rate drift keep the
     /// notes they had before they were also health issues. The callback also fires when no issue
     /// moved but a side was heard for the first time, since the icon shows that too.
-    private func report(_ changes: [HealthChange], at time: TimeInterval, noting: Bool = true) async {
+    private func report(_ found: [HealthChange], at time: TimeInterval, noting: Bool = true) async {
+        let changes = isReplay ? found.filter { $0.issue != .noTranscript } : found
         if noting {
             for change in changes {
                 await writer?.append(.note(NoteEvent(time: time, text: change.text)))
@@ -525,6 +554,37 @@ public actor SessionController {
             await writer?.append(.note(NoteEvent(time: sessionEnd,
                                                  text: "could not re-read the untranscribed audio: \(error.localizedDescription)")))
         }
+    }
+
+    /// Tells the voices on each side apart, now that the audio files are final and any recovered
+    /// lines are in. Like gap recovery it can only add: a failure is a note, and the transcript
+    /// keeps its plain side labels.
+    private func identifySpeakers(folder: SessionFolder, endingAt sessionEnd: TimeInterval) async {
+        guard let speakerDetector else { return }
+        let tracks = activeChannels.filter { health.heard.contains($0) }
+            .map { ($0, folder.track(for: $0)) }
+        guard !tracks.isEmpty else { return }
+        do {
+            await attribute(try await finishing(within: speakerTimeout) {
+                var found: [Channel: DetectedVoices] = [:]
+                for (channel, track) in tracks { found[channel] = try await speakerDetector.speakers(in: track).unifyingSameVoice() }
+                return found
+            })
+        } catch {
+            await writer?.append(.note(NoteEvent(time: sessionEnd, text: "could not tell speakers apart: \(error.localizedDescription)")))
+        }
+    }
+
+    private func attribute(_ found: [Channel: DetectedVoices]) async {
+        guard let clock else { return }
+        var spans: [Channel: [SpeakerSpan]] = [:]
+        for (channel, voices) in found {
+            spans[channel] = voices.spans.map { span in
+                SpeakerSpan(voice: span.voice, start: clock.sessionTime(channel: channel, analyzerTime: span.start),
+                            end: clock.sessionTime(channel: channel, analyzerTime: span.end, isEnd: true))
+            }
+        }
+        await writer?.attributeSpeakers(spans)
     }
 
     /// Closes the dropout that began at the channel's last transcript line.

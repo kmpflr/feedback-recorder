@@ -77,7 +77,8 @@ final class AppleSpeechEngine: TranscriptionEngine, @unchecked Sendable {
                         self?.noteEnd(range.end.seconds, for: channel)
                         guard !text.isEmpty else { continue }
                         self?.output?.yield(TranscriptSegment(channel: channel, start: range.start.seconds,
-                                                              end: range.end.seconds, text: text))
+                                                              end: range.end.seconds, text: text,
+                                                              words: Self.words(in: result.text)))
                     }
                 } catch {
                     // Stamped at the last result this channel produced, so the note lands where
@@ -90,6 +91,22 @@ final class AppleSpeechEngine: TranscriptionEngine, @unchecked Sendable {
             sessions[channel] = ChannelSession(analyzer: analyzer, transcriber: transcriber, input: inputBuilder, reader: reader)
         }
         return stream
+    }
+
+    /// The transcriber attaches a time range to every run, one run per word. Runs without one would
+    /// leave holes in the line, so any missing range means the line is attributed whole instead.
+    private static func words(in text: AttributedString) -> [SpokenWord] {
+        var words: [SpokenWord] = []
+        for run in text.runs {
+            let piece = String(text[run.range].characters)
+            guard let range = run.audioTimeRange else {
+                guard !words.isEmpty, piece.allSatisfy({ $0.isWhitespace || $0.isPunctuation }) else { return [] }
+                words[words.count - 1].text += piece
+                continue
+            }
+            words.append(SpokenWord(text: piece, start: range.start.seconds, end: range.end.seconds))
+        }
+        return words
     }
 
     func feed(_ chunk: AudioChunk) async {

@@ -1,6 +1,7 @@
 import AVFAudio
 import Foundation
 import Testing
+import os
 @testable import FeedbackCore
 
 // MARK: fakes
@@ -994,4 +995,112 @@ private struct DelayedFinalizationTracks: TrackWriting {
     let saved = try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: folder.stateURL))
     #expect(saved.durationSeconds == 30)
     #expect(saved.stoppedAt == Date(timeIntervalSince1970: 1030))
+}
+
+private struct FakeSpeakers: SpeakerDetecting {
+    var spans: [String: [SpeakerSpan]] = [:]
+    var failure: String?
+    var hangs = false
+    func speakers(in track: URL) async throws -> DetectedVoices {
+        struct Failure: LocalizedError { var errorDescription: String? }
+        if let failure { throw Failure(errorDescription: failure) }
+        if hangs { try await Task.sleep(for: .seconds(60)) }
+        return DetectedVoices(spans: spans[track.lastPathComponent] ?? [])
+    }
+}
+
+/// A call whose far side starts 5 s in and carries one line shared by two people.
+private func sessionWithSpeakers(_ detector: FakeSpeakers) async throws -> (String, SessionState) {
+    let root = try tempRoot()
+    let them = PushSource(); let engine = PushEngine()
+    let controller = SessionController(sources: [.them: them], engine: engine, trackWriter: FakeTracks(),
+                                       shotSource: FakeShots(), speakerDetector: detector, speakerTimeout: .milliseconds(300),
+                                       now: { Date(timeIntervalSince1970: 0) }, hostNow: { 0 }, secondsPerHostTick: 0.001)
+    let folder = try await controller.start(config: config(root: root))
+    them.continuation?.yield(chunk(.them, hostTime: 5_000, level: 0.1))
+    try await Task.sleep(for: .milliseconds(100))
+    engine.continuation?.yield(TranscriptSegment(channel: .them, start: 0, end: 4, text: "Move it up. Leave it there.", words: [
+        SpokenWord(text: "Move it", start: 0, end: 1), SpokenWord(text: " up.", start: 1, end: 2),
+        SpokenWord(text: " Leave it", start: 2, end: 3), SpokenWord(text: " there.", start: 3, end: 4),
+    ]))
+    try await Task.sleep(for: .milliseconds(100))
+    await controller.stop(reason: .user)
+    return (try String(contentsOf: folder.transcriptURL, encoding: .utf8),
+            try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: folder.stateURL)))
+}
+
+@Test func speakersAreToldApartOnStopInSessionTime() async throws {
+    let spans = [SpeakerSpan(voice: "a", start: 0, end: 2), SpeakerSpan(voice: "b", start: 2, end: 8), SpeakerSpan(voice: "a", start: 9, end: 15)]
+    let (transcript, state) = try await sessionWithSpeakers(FakeSpeakers(spans: ["them.m4a": spans]))
+    #expect(transcript.contains("[00:05] Them 1: Move it up.\n[00:07] Them 2: Leave it there."))
+    #expect(transcript.contains("- Speakers: numbered per side"))
+    #expect(state.speakers == ["them": 2] && state.stopReason == .user)
+}
+
+@Test func failedSpeakerDetectionLeavesTheTranscriptAlone() async throws {
+    for (detector, why) in [(FakeSpeakers(failure: "no model"), "no model"), (FakeSpeakers(hangs: true), "it took too long")] {
+        let (transcript, state) = try await sessionWithSpeakers(detector)
+        #expect(transcript.contains("Them: Move it up. Leave it there."))
+        #expect(transcript.contains("(could not tell speakers apart: \(why))"))
+        #expect(state.speakers == nil && state.stopReason == .user)
+    }
+}
+
+private struct PeekingSpeakers: SpeakerDetecting {
+    let peek: @Sendable () -> Void
+    func speakers(in track: URL) async throws -> DetectedVoices { peek(); return DetectedVoices(spans: []) }
+}
+
+/// Labelling can take a while, and the Mac may go down in the middle of it.
+@Test func aSessionInterruptedWhileItIsFinishedOffKeepsItsRealEnd() async throws {
+    let root = try tempRoot(), copies = try tempRoot()
+    let clock = FinalizationClock()
+    let engine = PushEngine()
+    let found = OSAllocatedUnfairLock<URL?>(initialState: nil)
+    let peeking = PeekingSpeakers {
+        guard let session = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first else { return }
+        let copy = copies.appendingPathComponent(session.lastPathComponent)
+        try? FileManager.default.copyItem(at: session, to: copy)
+        found.withLock { $0 = copy }
+    }
+    let controller = SessionController(sources: [.them: FakeSource([])], engine: engine, trackWriter: FakeTracks(),
+                                       shotSource: FakeShots(), speakerDetector: peeking, now: { clock.now })
+    _ = try await controller.start(config: config(root: root))
+    engine.continuation?.yield(TranscriptSegment(channel: .them, start: 0, end: 4, text: "Move it up."))
+    try await Task.sleep(for: .milliseconds(100))
+    clock.advance(30)
+    await controller.stop(reason: .silence)
+    let folder = SessionFolder(url: try #require(found.withLock { $0 }))
+    func saved() throws -> SessionState { try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: folder.stateURL)) }
+    #expect(try saved().state == .recording)            // its transcript is still going to change
+    #expect(try SessionRecovery.recoverOrphans(root: copies, now: Date(timeIntervalSince1970: 90_000)).count == 1)
+    #expect(try saved().state == .stopped && saved().stopReason == .silence && saved().durationSeconds == 30)
+}
+
+@Test func aReplayIsAsLongAsItsAudioAndDoesNotReportLag() async throws {
+    let root = try tempRoot()
+    let me = PushSource(), engine = PushEngine()
+    let controller = SessionController(sources: [.me: me], engine: engine, trackWriter: FakeTracks(), shotSource: FakeShots(),
+                                       now: { Date(timeIntervalSince1970: 0) }, hostNow: { 0 }, secondsPerHostTick: 0.001)
+    var replay = config(root: root); replay.isReplay = true
+    let folder = try await controller.start(config: replay)
+    engine.continuation?.yield(TranscriptSegment(channel: .me, start: 0, end: 1, text: "Hello."))
+    try await Task.sleep(for: .milliseconds(100))
+    for i in 0..<630 { me.continuation?.yield(chunk(.me, hostTime: UInt64(i * 100), level: i % 4 == 3 ? 0.001 : 0.3)) }
+    try await Task.sleep(for: .milliseconds(400))
+    engine.continuation?.yield(TranscriptSegment(channel: .me, start: 1, end: 62, text: "All of it, late."))
+    try await Task.sleep(for: .milliseconds(100))
+    await controller.stop(reason: .user, length: 63)
+    let state = try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: folder.stateURL))
+    #expect(state.durationSeconds == 63 && state.stoppedAt == Date(timeIntervalSince1970: 0))     // not in the future
+    #expect(try !String(contentsOf: folder.transcriptURL, encoding: .utf8).contains("transcri"))
+}
+
+@Test func theWavIsUsedWhenThereIsNoFinishedTrack() throws {
+    let folder = try SessionFolder.create(root: tempRoot(), startedAt: Date())
+    #expect(folder.track(for: .me).lastPathComponent == "me.m4a")
+    try Data().write(to: folder.audioURL.appendingPathComponent("me.wav"))
+    #expect(folder.track(for: .me).lastPathComponent == "me.wav")
+    try Data().write(to: folder.audioURL.appendingPathComponent("me.m4a"))
+    #expect(folder.track(for: .me).lastPathComponent == "me.m4a")
 }

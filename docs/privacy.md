@@ -2,7 +2,7 @@
 
 ## Recording
 
-Recording and live transcription run on the Mac. The app has no direct upload client or analytics service. macOS may download Apple Speech assets when first needed. Optional gap recovery runs a locally installed executable against temporary WAV extracts and removes those extracts when it finishes normally.
+Recording and live transcription run on the Mac. The app has no direct upload client or analytics service. macOS may download Apple Speech assets when first needed. Turning on speaker detection downloads a model from Hugging Face, which sees an ordinary download request and no session content. Detection runs on the Mac. It compares voices within one recording, and the measurements it uses are discarded when it finishes; only the speaker numbers are saved. Optional gap recovery runs a locally installed executable against temporary WAV extracts and removes those extracts when it finishes normally. Speaker detection works from an uncompressed copy of the audio in the Mac's temporary folder, and removes it the same way. A crash or force-quit can leave these behind; the app deletes them at launch once they are a day old.
 
 A session stores microphone/system audio, transcript text, copied images, vocabulary and metadata such as input-device name and identifier, timestamps and stop reason. A renamed session also has a local `session-label.json` display name. The default root is `~/FeedbackSessions`; a custom location might itself be synced or shared by another application.
 
