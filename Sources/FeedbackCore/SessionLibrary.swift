@@ -5,12 +5,55 @@ public struct SavedSession: Identifiable, Sendable, Equatable {
     public let folder: SessionFolder
     public let state: SessionState
     public let customName: String?
+    /// Nil when nobody has run the feedback skill on this session yet.
+    public let progress: FeedbackProgress?
+    /// Where the review stopped, when everything it found is dealt with but people went on talking.
+    public let reviewedTo: TimeInterval?
     public var name: String { customName ?? folder.url.lastPathComponent }
 
+    /// Whether there is still something to do here. A recording in progress is not overdue.
+    public var needsReview: Bool {
+        guard state.state != .recording else { return false }
+        return reviewedTo != nil || progress?.isFinished != true
+    }
+
+    /// How far this session has got, for a list.
+    public var reviewSummary: String {
+        if let reviewedTo { return "Reviewed to \(Timestamp.format(reviewedTo))" }
+        return progress?.summary ?? "Not reviewed"
+    }
+
+    private var details: String {
+        "\(name) \(folder.url.lastPathComponent) \(state.mode.rawValue) \(state.input.name) \(state.startedAt.formatted(date: .abbreviated, time: .shortened))"
+    }
+
     public func matches(_ query: String) -> Bool {
-        let terms = query.split(whereSeparator: \.isWhitespace)
-        let text = "\(name) \(folder.url.lastPathComponent) \(state.mode.rawValue) \(state.input.name) \(state.startedAt.formatted(date: .abbreviated, time: .shortened))"
-        return terms.allSatisfy { text.localizedStandardContains(String($0)) }
+        let details = details
+        return query.split(whereSeparator: \.isWhitespace).allSatisfy { details.localizedStandardContains($0) }
+    }
+
+    /// The transcript line to show for `query`, when what was said is what makes this session match.
+    /// Every term has to have been said or be in the session's details; the line is the one with the
+    /// most of them.
+    public func transcriptMatch(_ query: String) -> String? {
+        let terms = Self.folded(query).split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !terms.isEmpty, let text = try? String(contentsOf: folder.transcriptURL, encoding: .utf8),
+              terms.allSatisfy({ text.localizedStandardContains($0) || self.details.localizedStandardContains($0) }) else { return nil }
+        let lines = SpokenLines.of(text), details = Self.folded(details)
+        // Folded once, all together: comparing line by line without case and accents takes seconds.
+        let folded = Self.folded(lines.joined(separator: "\n"))
+        guard terms.allSatisfy({ folded.contains($0) || details.contains($0) }) else { return nil }
+        var best: (index: Int, count: Int)?
+        for (index, line) in folded.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            let count = terms.count { line.contains($0) }
+            if count > (best?.count ?? 0) { best = (index, count) }
+            if count == terms.count { break }
+        }
+        return best.map { String(lines[$0.index]) }
+    }
+
+    private static func folded(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
     }
 }
 
@@ -25,7 +68,9 @@ public enum SessionLibrary {
         public var warnings: [String]
     }
 
-    /// Reads only session metadata and optional display names; never opens recordings or transcripts.
+    /// Reads session metadata, optional display names and the feedback checklist. Never opens
+    /// recordings. Opens a transcript only when its checklist is finished, to see whether the review
+    /// reached the end.
     public static func load(roots: [URL]) -> Snapshot {
         var result = Snapshot(sessions: [], warnings: [])
         var seen: Set<URL> = []
@@ -44,7 +89,10 @@ public enum SessionLibrary {
                     do {
                         let state = try SessionState.decoder.decode(SessionState.self, from: Data(contentsOf: folder.stateURL))
                         let label = (try? Data(contentsOf: labelURL(folder))).flatMap { try? JSONDecoder().decode(Label.self, from: $0) }
-                        result.sessions.append(SavedSession(folder: folder, state: state, customName: label?.name))
+                        let progress = (try? String(contentsOf: folder.feedbackItemsURL, encoding: .utf8)).map(FeedbackProgress.init(items:))
+                        result.sessions.append(SavedSession(
+                            folder: folder, state: state, customName: label?.name,
+                            progress: progress, reviewedTo: progress.flatMap { reviewedTo($0, in: folder) }))
                     } catch {
                         result.warnings.append("Couldn’t read \(entry.lastPathComponent): \(error.localizedDescription)")
                     }
@@ -56,6 +104,32 @@ public enum SessionLibrary {
             return $0.folder.url.path.compare($1.folder.url.path, options: .numeric) == .orderedDescending
         }
         return result
+    }
+
+    /// Splitting a line by speaker after the call can move its last words a little past where a review
+    /// during the call stopped.
+    private static let reviewSlack: TimeInterval = 30
+
+    private static func reviewedTo(_ progress: FeedbackProgress, in folder: SessionFolder) -> TimeInterval? {
+        guard progress.isFinished, let covered = progress.coveredThrough,
+              let transcript = try? String(contentsOf: folder.transcriptURL, encoding: .utf8),
+              let last = SpokenLines.lastTime(in: transcript), last > covered + reviewSlack else { return nil }
+        return covered
+    }
+
+    /// The transcript line that matches `query` in each of `sessions` that has one, as they are found.
+    /// Reads every transcript, off the caller's thread, until the caller stops listening.
+    public static func search(_ sessions: [SavedSession], for query: String) -> AsyncStream<(session: URL, line: String)> {
+        AsyncStream { continuation in
+            let work = Task.detached(priority: .userInitiated) {
+                for session in sessions {
+                    if Task.isCancelled { break }
+                    if let line = session.transcriptMatch(query) { continuation.yield((session.id, line)) }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in work.cancel() }
+        }
     }
 
     /// A display name lives beside the recording, so existing paths and active writers stay valid.

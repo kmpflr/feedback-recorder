@@ -173,7 +173,9 @@ defaults write local.feedback-recorder markKeyCode -int 3        # F
 defaults write local.feedback-recorder markModifiers -int 6400   # Control, Option, Command
 ```
 
-**Recent recordings…** in the menu bar opens a searchable list ordered newest first. Search session names, dates, call/room mode or microphone names, then open a folder, copy its feedback command or rename the session. Names are stored in `session-label.json`; paths stay stable. The list reads metadata only, and includes recording locations previously selected in this version of the app. It does not scan transcript text or audio.
+**Recent recordings…** in the menu bar opens a searchable list ordered newest first. Search what was said, session names, dates, call/room mode or microphone names, then open a folder, copy its feedback command or rename the session. A match in the transcript shows the line. Names are stored in `session-label.json`; paths stay stable. The list includes recording locations previously selected in this version of the app.
+
+Each recording shows how far its feedback has got: **Not reviewed**, **3 of 8 done**, **2 questions left**, **Reviewed to 10:00** when the call went on after that, or **Done**, taken from its `feedback-items.md`. **Unfinished only** hides the finished ones.
 
 <img src="docs/images/recordings.png" width="700" alt="Recent recordings window showing synthetic sessions with search, open, copy command and rename actions">
 

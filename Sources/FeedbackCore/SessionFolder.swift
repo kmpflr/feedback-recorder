@@ -13,6 +13,8 @@ public struct SessionFolder: Sendable, Equatable {
         let aac = audioURL.appendingPathComponent("\(channel.rawValue).m4a"), wav = audioURL.appendingPathComponent("\(channel.rawValue).wav")
         return !FileManager.default.fileExists(atPath: aac.path) && FileManager.default.fileExists(atPath: wav.path) ? wav : aac
     }
+    /// The checklist the feedback skill keeps.
+    public var feedbackItemsURL: URL { url.appendingPathComponent("feedback-items.md") }
     public var vocabURL: URL { url.appendingPathComponent("vocab.txt") }
     /// Kept for callers using the original Claude Code integration.
     public var feedbackCommand: String { feedbackCommand(for: .claudeCode) }

@@ -8,7 +8,7 @@ A session stores microphone/system audio, transcript text, copied images, vocabu
 
 While recording, **any newly copied PNG/TIFF image** can become part of the session. The app cannot tell a screenshot intended for the review from an unrelated copied image. Images already on the clipboard at the start are not harvested until the clipboard changes.
 
-The app remembers previously selected recording locations so its recent-recordings list can include them. Search reads session metadata and display names, without opening transcripts or media.
+The app remembers previously selected recording locations so its recent-recordings list can include them. The list reads session metadata, display names and `feedback-items.md`. For a recording whose items are all dealt with, it also reads the transcript, to see whether the review reached the end. Searching also reads the transcripts, on the Mac, each time; no index is kept.
 
 Files use ordinary filesystem permissions, without an application-level encryption layer or automatic retention cleanup. Delete sessions when no longer needed and account for any backups or synced copies. Crash recovery retains WAV audio. A failed transcription or write can leave incomplete output.
 

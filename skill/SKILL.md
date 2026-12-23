@@ -44,6 +44,6 @@ covered-through: [31:05]
 - [?] 2. Clarify the desired sort order — [08:40] Them — ask reviewer which order
 ```
 
-Follow the target repository's workflow for approved changes and run relevant checks. Mark an item `[x]` only when completed, noting the affected files or commit when one exists. Do not create commits merely because this skill was invoked. Leave unanswered questions and unapproved items pending.
+Follow the target repository's workflow for approved changes and run relevant checks. Mark an item `[x]` only when completed, noting the affected files or commit when one exists. Do not create commits merely because this skill was invoked. Mark an item `[-]` when the user decides against it, and mark `discard` items that way once the user has seen them. Leave unanswered questions and unapproved items pending.
 
 `covered-through` records progress for the reader, not a filter for future runs. On later invocations, reconcile the full transcript against the existing item record, including earlier timestamps. If nothing is new or revised, report that and do not alter the repository.
