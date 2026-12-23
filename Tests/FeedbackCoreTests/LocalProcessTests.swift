@@ -19,6 +19,18 @@ import Testing
     #expect(ContinuousClock.now - started < .seconds(5))
 }
 
+@Test func cancellingEndsTheHelper() async throws {
+    let started = ContinuousClock.now
+    let run = Task {
+        try await LocalProcess.run(executable: URL(fileURLWithPath: "/bin/sh"),
+                                   arguments: ["-c", "trap '' TERM; while :; do :; done"], timeout: .seconds(30))
+    }
+    try await Task.sleep(for: .milliseconds(200))
+    run.cancel()
+    await #expect(throws: CancellationError.self) { try await run.value }
+    #expect(ContinuousClock.now - started < .seconds(10))
+}
+
 @Test func helperThatExitsImmediatelyIsObserved() async throws {
     let result = try await LocalProcess.run(executable: URL(fileURLWithPath: "/usr/bin/true"),
                                             arguments: [], timeout: .seconds(2))

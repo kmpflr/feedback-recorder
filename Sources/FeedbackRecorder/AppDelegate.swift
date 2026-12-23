@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sources: [:],                                  // replaced per session in start()
             engine: AppleSpeechEngine(localeIdentifier: Settings.localeIdentifier),
             trackWriter: AudioTrackWriter(), shotSource: PasteboardShotSource(),
-            backfill: WhisperBackfill(localeIdentifier: Settings.localeIdentifier))
+            backfill: AppleSpeechBackfill.preferred(localeIdentifier: Settings.localeIdentifier))
         wireMenu()
         do {
             hotkey = try HotkeyController(keyCode: Settings.hotkeyKeyCode, modifiers: Settings.hotkeyModifiers) { [weak self] in
@@ -251,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await self?.controller.addNote(note) }
         }
         let session = SessionController(sources: sources, engine: engine, trackWriter: AudioTrackWriter(), shotSource: shots,
-                                        backfill: WhisperBackfill(localeIdentifier: Settings.localeIdentifier),
+                                        backfill: AppleSpeechBackfill.preferred(localeIdentifier: Settings.localeIdentifier),
                                         speakerDetector: Settings.detectSpeakers ? FluidSpeakerDetector() : nil)
         controller = session
         await session.setOnStopped { [weak self, weak session] folder, reason in

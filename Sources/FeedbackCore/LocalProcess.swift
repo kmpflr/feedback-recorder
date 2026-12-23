@@ -9,7 +9,9 @@ public enum LocalProcess {
         public let stderr: String
     }
 
+    /// Ends the helper and throws when the task is cancelled.
     public static func run(executable: URL, arguments: [String], timeout: Duration) async throws -> Result {
+        try Task.checkCancellation()
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
@@ -33,27 +35,34 @@ public enum LocalProcess {
                 }
             }
         }
-        let timer = Task {
-            do { try await Task.sleep(for: timeout) } catch { return false }
-            guard process.isRunning else { return false }
+        let end: @Sendable () async -> Void = {
+            guard process.isRunning else { return }
             process.terminate()
             // Some helpers ignore SIGTERM. Give them a brief grace period, then enforce the bound.
             try? await Task.sleep(for: .seconds(1))
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+        let timer = Task {
+            do { try await Task.sleep(for: timeout) } catch { return false }
+            guard process.isRunning else { return false }
+            await end()
             return true
         }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            DispatchQueue.global(qos: .utility).async {
-                process.waitUntilExit()
-                continuation.resume()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.global(qos: .utility).async {
+                    process.waitUntilExit()
+                    continuation.resume()
+                }
             }
-        }
+        } onCancel: { Task.detached { await end() } }
         timer.cancel()
         let timedOut = await timer.value
         // Close the parent's write end as well so the reader always reaches EOF.
         try? errors.fileHandleForWriting.close()
         let stderr = await drain.value
         try? errors.fileHandleForReading.close()
+        try Task.checkCancellation()
         return Result(status: process.terminationStatus, timedOut: timedOut, stderr: stderr)
     }
 }

@@ -109,6 +109,8 @@ swift build -c release
 .build/release/FeedbackRecorder --replay <sessions-folder> <them-or-room audio> [<me audio>]
 ```
 
+A replay reads the files faster than they play. When one side's file is shorter, it is lined up with the other by its end.
+
 ## Session files and transcription recovery
 
 The default location is `~/FeedbackSessions/<yyyy-MM-dd_HHmm>/`. A session contains:
@@ -124,14 +126,16 @@ vocab.txt           vocabulary copied when the session started
 
 Audio is WAV during recording, converted to AAC after stopping. Room mode writes `audio/room.m4a`. A session interrupted while recording is marked as crashed on the next launch, with its WAVs kept. One interrupted while its transcript is being finished keeps its real end, but can lack recovered lines and speaker labels. Failed writes can still lose data; this is not a backup system.
 
-An optional local `whisper-cli` can reread detected transcription gaps after stopping. The app does not install or download it or its model. Set explicit paths if using it:
+After stopping, stretches with loud audio and no transcript are read a second time from the saved audio, by the same on-device recognizer. Anything found is added under a note saying so. Nothing needs installing.
+
+If `whisper-cli` and a model are installed, they are used for this instead. The app does not install or download either. Set explicit paths if they are not in the usual Homebrew locations:
 
 ```sh
 defaults write local.feedback-recorder whisperExecutable /absolute/path/to/whisper-cli
 defaults write local.feedback-recorder whisperModel /absolute/path/to/local-model.bin
 ```
 
-Without those dependencies, a note explains that gap recovery was unavailable and the existing recording remains. Recovery can delay finalization; recovered turns are annotated with the engine that produced them.
+Recovery can delay finalization. If a stretch cannot be read again in time, a note says which and the recording remains.
 
 ## Settings
 

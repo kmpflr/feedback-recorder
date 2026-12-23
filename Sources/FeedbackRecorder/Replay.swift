@@ -26,7 +26,9 @@ enum Replay {
             // The files arrive faster than they play, so the transcriber is still catching up when
             // they end and needs far longer than a live session's five seconds to finish.
             let controller = SessionController(sources: sources, engine: engine, trackWriter: AudioTrackWriter(),
-                                               shotSource: NoShots(), speakerDetector: FluidSpeakerDetector(),
+                                               shotSource: NoShots(),
+                                               backfill: AppleSpeechBackfill.preferred(localeIdentifier: Settings.localeIdentifier),
+                                               speakerDetector: FluidSpeakerDetector(),
                                                segmentDrainTimeout: .seconds(1800))
             let folder = try await controller.start(config: SessionConfig(
                 root: URL(fileURLWithPath: arguments[0], isDirectory: true), mode: mode,

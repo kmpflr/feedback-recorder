@@ -416,6 +416,24 @@ private func cleared(_ changes: [HealthChange], _ issue: HealthIssue, on channel
     #expect(h.snapshot.isHealthy)
 }
 
+/// Typing, a chair, a door: over a long quiet stretch they add up to as much loud audio as speech
+/// would, and used to be reported as speech that was lost.
+@Test func scatteredNoiseIsNotReportedAsLostSpeech() {
+    var h = health()
+    say(&h, .me, from: 0, to: 10)
+    var changes: [HealthChange] = []
+    for block in 0..<40 {                                   // 2 s of noise every 20 s, 80 s in all
+        let start = 10 + Double(block) * 20
+        changes += feed(&h, .me, level: speech, seconds: 2, from: start)
+        changes += feed(&h, .me, level: room, seconds: 18, from: start + 2)
+    }
+    #expect(raised(changes, .noTranscript, on: .me).isEmpty)
+    // Not worth a warning, but worth another look once the recording is over.
+    #expect(h.untranscribed == [.me])
+    say(&h, .me, from: 811, to: 812)
+    #expect(h.untranscribed.isEmpty)
+}
+
 @Test func segmentsKeepNoTranscriptQuiet() {
     var h = health()
     feed(&h, .me, level: room, seconds: 1, from: 0)

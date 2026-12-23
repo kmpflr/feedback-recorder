@@ -95,7 +95,7 @@ final class AppleSpeechEngine: TranscriptionEngine, @unchecked Sendable {
 
     /// The transcriber attaches a time range to every run, one run per word. Runs without one would
     /// leave holes in the line, so any missing range means the line is attributed whole instead.
-    private static func words(in text: AttributedString) -> [SpokenWord] {
+    static func words(in text: AttributedString) -> [SpokenWord] {
         var words: [SpokenWord] = []
         for run in text.runs {
             let piece = String(text[run.range].characters)
