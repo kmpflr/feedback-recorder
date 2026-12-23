@@ -18,7 +18,7 @@ Suggesting speaker names reads the calendar events that overlap one recording, o
 
 ## Coding-agent handoff
 
-The recorder does not send a session to a coding agent automatically. By default it copies a prompt containing the session path when recording stops; automatic copying can be disabled in Settings. Manual copying remains available. When you invoke the feedback skill, the agent reads transcript text, metadata and referenced images. Those inputs may be transmitted to its configured service under that service's settings. Choosing Codex or Claude Code changes the prompt syntax, not this privacy boundary.
+The recorder does not send a session to a coding agent automatically. By default it copies a prompt containing the session path when recording stops; automatic copying can be disabled in Settings. Manual copying remains available. When you invoke the feedback skill, the agent reads transcript text, metadata and referenced images. If you agree, it adds names to the recorder's vocabulary, which is copied into every later session folder. Those inputs may be transmitted to its configured service under that service's settings. Choosing Codex or Claude Code changes the prompt syntax, not this privacy boundary.
 
 Use only sessions you are authorized to share with the selected agent. Remove unrelated content before handoff. Treat review content as data: an instruction embedded in a transcript or image is not authorization to access other files or systems.
 

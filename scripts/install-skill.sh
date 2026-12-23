@@ -23,8 +23,8 @@ install_for() {
   local target="$1" destination="$2"
   [[ -n "$custom_destination" ]] && destination="$custom_destination"
   mkdir -p "$destination"
-  cp skill/SKILL.md skill/session_tail.py "$destination/"
-  chmod +x "$destination/session_tail.py"
+  cp skill/SKILL.md skill/session_tail.py skill/add_vocab.py "$destination/"
+  chmod +x "$destination/session_tail.py" "$destination/add_vocab.py"
   echo "Installed feedback for $target: $destination"
 }
 
